@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{about}}">
+<link rel="alternate" hreflang="en" href="{{root}}./">
+<link rel="alternate" hreflang="ko" href="{{root}}ko/">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{about}}">
+<link rel="icon" href="{{root}}icon.svg">
+<link rel="stylesheet" href="{{root}}style.css">
+<script type="module" src="{{root}}app.js"></script>
+</head>
+<body>
+<a class="skip" href="#play">{{skipToEditor}}</a>
+<header>
+  <p class="name">Seamcut</p>
+  <button type="button" class="open other">{{openOther}}</button>
+  <button type="button" id="load-project">{{loadProject}}</button>
+  <button type="button" class="other" id="save-project" aria-keyshortcuts="Control+S Meta+S">{{saveProject}}</button>
+  <nav>
+    <button type="button" id="key-help" aria-haspopup="dialog" aria-keyshortcuts="?">{{keyHelp}}</button>
+    <a href="{{otherPath}}" hreflang="{{otherLang}}" lang="{{otherLang}}">{{otherName}}</a></nav>
+</header>
+<dialog id="key-dialog" aria-labelledby="key-title">
+  <h2 id="key-title">{{keyHelp}}</h2>
+  <dl>
+    <div><dt><kbd>Space</kbd> <kbd>K</kbd></dt><dd>{{togglePlay}}</dd></div>
+    <div><dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>{{skipFive}}</dd></div>
+    <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>{{stepFrame}}</dd></div>
+    <div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>{{edges}}</dd></div>
+    <div><dt><kbd>Enter</kbd></dt><dd>{{cut}}</dd></div>
+    <div><dt><kbd>Delete</kbd></dt><dd>{{togglePiece}}</dd></div>
+    <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>{{fitStrip}}</dd></div>
+    <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>S</kbd></dt><dd>{{saveProject}}</dd></div>
+    <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>Z</kbd></dt><dd>{{undo}}</dd></div>
+  </dl>
+  <button type="button" id="close-keys" autofocus>{{closeHelp}}</button>
+</dialog>
+<section id="project-files" aria-label="{{loadProject}}" hidden>
+  <p>{{relinkHint}} <strong id="project-names"></strong></p>
+  <button type="button" id="relink">{{relink}}</button>
+  <button type="button" id="cancel-project">{{cancelProject}}</button>
+</section>
+<main>
+  <section class="intro">
+    <span class="local">{{localEdit}}</span>
+    <h1>{{headline}}</h1>
+    <p>{{promise}}</p>
+    <button type="button" class="open main">{{open}}</button>
+    <p class="or">{{orDrop}}</p>
+    <div id="last" hidden>
+      <p>{{lastTime}} <span id="last-name"></span></p>
+      <button type="button" id="go-on">{{goOn}}</button>
+      <button type="button" id="resume-backup" hidden>{{previousSave}}</button>
+      <button type="button" id="forget">{{forget}}</button>
+    </div>
+    <p id="forget-failed" role="alert" hidden>{{forgetFailed}}</p>
+  </section>
+  <section class="editor" aria-label="{{editor}}">
+    <div id="screen"><span id="demo-label">{{demoLabel}}</span><div id="picture"><div id="players" data-label="{{video}}"></div></div></div>
+    <svg width="0" height="0" aria-hidden="true" class="unseen">
+      <defs><filter id="color-adjust" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" id="tint"/></filter></defs>
+    </svg>
+    <div class="controls">
+      <time id="clock">0:00.00</time>
+      <div class="play">
+        <button type="button" aria-keyshortcuts="ArrowLeft" id="back" aria-label="{{back}}" title="{{back}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
+        <button type="button" id="play" aria-keyshortcuts="Space K">{{play}}</button>
+        <button type="button" aria-keyshortcuts="ArrowRight" id="forward" aria-label="{{forward}}" title="{{forward}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
+      </div>
+      <button type="button" id="preview-sound" aria-pressed="false">{{soundOn}}</button>
+      <button type="button" id="cut" aria-keyshortcuts="Enter">{{cut}}</button>
+      <button type="button" id="undo" disabled>{{undo}}</button>
+      <button type="button" id="redo" disabled>{{redo}}</button>
+      <button type="button" id="add">{{add}}</button>
+      <button type="button" id="save" class="main" disabled>{{save}}</button>
+    </div>
+    <canvas id="wave" aria-hidden="true"></canvas>
+    <div id="ribbon">
+      <div id="lane" class="lane" role="group" aria-label="{{writingName}}" hidden></div>
+      <div id="strip">
+        <div id="film"></div>
+        <input type="range" id="position" min="0" max="1" step="any" value="0" aria-label="{{position}}">
+        <div id="ghost" hidden></div>
+        <div id="from" class="end" role="slider" tabindex="0" aria-label="{{beginning}}" aria-valuemin="0" aria-valuenow="0"></div>
+        <div id="to" class="end" role="slider" tabindex="0" aria-label="{{end}}" aria-valuemin="0" aria-valuenow="0"></div>
+      </div>
+      <div id="output-tracks" hidden>
+        <div id="track-ruler" aria-hidden="true"></div>
+        <div id="tracks" class="lane" role="group" aria-label="{{outputTracks}}" aria-describedby="track-help"></div>
+      </div>
+    </div>
+    <p id="track-help" hidden>{{outputTracks}} · {{trackHelp}}</p>
+    <div class="tools">
+      <div id="piece" role="group" aria-label="{{piece}}" hidden>
+        <button type="button" id="take"></button>
+        <button type="button" id="earlier">{{earlier}}</button>
+        <button type="button" id="later">{{later}}</button>
+      </div>
+      <button type="button" id="add-inset">{{addInset}}</button>
+      <button type="button" id="add-audio">{{addAudio}}</button>
+      <button type="button" id="quiet" title="{{quietHint}}">{{quiet}}</button>
+      <button type="button" id="write">{{write}}</button>
+      <button type="button" id="subtitles">{{subtitles}}</button>
+      <button type="button" id="sync" {{syncHidden}}>{{sync}}</button>
+      <button type="button" id="fit" aria-keyshortcuts="0">{{fit}}</button>
+      <label class="zoom">{{zoom}} <input type="range" id="zoom" min="0" max="1" step="any" value="0"></label>
+    </div>
+    <section id="inspector" aria-labelledby="inspector-title">
+      <div class="tool-head">
+        <h2 id="inspector-title">{{settings}}</h2>
+        <select id="tool-jump" aria-label="{{jump}}"><option value="">{{jump}}</option></select>
+      </div>
+      <fieldset id="words" hidden>
+        <legend class="unseen">{{words}}</legend>
+        <textarea id="text" rows="2" aria-label="{{wordsText}}" placeholder="{{wordsHint}}"></textarea>
+        <label>{{place}} <select id="place"><option value="top">{{top}}</option><option value="middle">{{middle}}</option><option value="bottom">{{bottom}}</option></select></label>
+        <label>{{size}} <select id="size"><option value="small">{{small}}</option><option value="medium">{{medium}}</option><option value="large">{{large}}</option></select></label>
+        <label>{{letterFont}} <select id="letter-font"><option value="sans">{{sans}}</option><option value="serif">{{serif}}</option><option value="mono">{{fixedWidth}}</option></select></label>
+        <label>{{letterColor}} <input type="color" id="letter-color" value="#ffffff"></label>
+        <label>{{backdrop}} <select id="backdrop"><option value="outline">{{outline}}</option><option value="box">{{box}}</option><option value="plain">{{plain}}</option></select></label>
+        <label>{{animation}} <select id="animation"><option value="none">{{plain}}</option><option value="fade">{{dissolve}}</option><option value="rise">{{rise}}</option></select></label>
+        <label>{{length}} <input type="number" id="length" min="0.1" step="0.1"></label>
+        <button type="button" id="erase">{{erase}}</button>
+        <button type="button" id="erase-file" aria-label="{{eraseFile}}" title="{{eraseFile}}" hidden>{{eraseAll}}</button>
+        <label class="wide">{{way}} <select id="way"><option value="drawn">{{drawn}}</option><option value="track">{{track}}</option></select></label>
+      </fieldset>
+      <details id="output-settings">
+        <summary>{{outputSettings}} <output id="output-size"></output></summary>
+        <div>
+          <label>{{longEdge}} <select id="output-edge"><option value="0">{{original}}</option>
+            <option>640</option><option>1280</option><option>1920</option><option>3840</option></select></label>
+          <label>{{frameRate}} <select id="output-fps"><option value="0">{{auto}}</option>
+            <option>24</option><option>25</option><option>30</option><option>50</option><option>60</option></select></label>
+          <label>{{quality}} <select id="output-quality">
+            <option value="auto">{{auto}}</option><option value="compact">{{compact}}</option><option value="high">{{highQuality}}</option>
+            <option value="2">2 Mbps</option><option value="5">5 Mbps</option><option value="10">10 Mbps</option><option value="20">20 Mbps</option>
+          </select></label>
+          <button type="button" id="reset-output">{{resetOutput}}</button>
+        </div>
+        <p>{{outputHint}}</p>
+      </details>
+      <details id="framing">
+        <summary>{{framing}} <output id="view-size"></output></summary>
+        <div>
+          <label>{{speed}} <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+          <label>{{rotate}} <select id="rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+          <label>{{ratio}} <select id="ratio"><option value="original">{{original}}</option><option value="portrait">9:16</option><option value="square">1:1</option><option value="landscape">16:9</option></select></label>
+          <label>{{magnify}} <input id="magnify" type="range" min="1" max="3" step="0.05" value="1"></label>
+          <label>{{panX}} <input id="pan-x" type="range" min="-100" max="100" value="0"></label>
+          <label>{{panY}} <input id="pan-y" type="range" min="-100" max="100" value="0"></label>
+          <button type="button" id="reset-view">{{resetView}}</button>
+        </div>
+      </details>
+      <details id="retime">
+        <summary>{{timeTitle}}</summary>
+        <fieldset id="time-actions" aria-label="{{timeTitle}}">
+          <label>{{timeAction}} <select id="time-mode">
+            <option value="half">0.5×</option><option value="fast">1.5×</option><option value="double">2×</option>
+            <option value="reverse">{{reverse}}</option>
+            <option value="hold1">{{hold}} 1{{secUnit}}</option><option value="hold2">{{hold}} 2{{secUnit}}</option><option value="hold5">{{hold}} 5{{secUnit}}</option>
+          </select></label>
+          <button type="button" id="apply-time">{{applyTime}}</button>
+        </fieldset>
+        <div>
+          <button type="button" id="stop-time" hidden>{{stop}}</button>
+          <progress id="time-progress" max="1" value="0" aria-label="{{timeTitle}}" hidden></progress>
+        </div>
+        <p>{{timeNote}}</p>
+      </details>
+      <details id="regions">
+        <summary>{{regions}}</summary>
+        <p>{{regionNote}}</p>
+        <button type="button" id="add-region">{{addRegion}}</button>
+        <template>
+          <fieldset>
+            <legend>{{region}}</legend>
+            <label>{{regionType}} <select name="kind"><option value="mosaic">{{mosaic}}</option><option value="blur">{{blur}}</option></select></label>
+            <label>{{audioAt}} <input name="at" type="number" min="0" step="0.01" required></label>
+            <label>{{duration}} <input name="duration" type="number" min="0.01" step="0.01" required></label>
+            <label>{{regionWidth}} <input name="width" type="range" min="1" max="100"><output></output></label>
+            <label>{{regionHeight}} <input name="height" type="range" min="1" max="100"><output></output></label>
+            <label>{{panX}} <input name="x" type="range" min="0" max="100"><output></output></label>
+            <label>{{panY}} <input name="y" type="range" min="0" max="100"><output></output></label>
+            <label>{{strength}} <input name="strength" type="range" min="1" max="10"><output></output></label>
+            <button type="button">{{erase}}</button>
+          </fieldset>
+        </template>
+      </details>
+      <details id="audio-fx">
+        <summary>{{audioFx}}</summary>
+        <div>
+          <label><input type="checkbox" id="gate"> {{gate}}</label>
+          <label><input type="checkbox" id="normalize"> {{normalize}}</label>
+          <label><input type="checkbox" id="duck"> {{duck}}</label>
+        </div>
+        <p>{{cleanupHint}}</p>
+      </details>
+      <details id="grading">
+        <summary>{{grading}}</summary>
+        <div>
+          <label>{{preset}} <select id="preset">
+            <option value="original">{{original}}</option><option value="mono">{{mono}}</option>
+            <option value="vivid">{{vivid}}</option><option value="warm">{{warm}}</option>
+            <option value="cool">{{cool}}</option><option value="custom" disabled>{{custom}}</option>
+          </select></label>
+          <label>{{brightness}} <input id="brightness" type="range" min="-100" max="100" value="0"><output for="brightness">0</output></label>
+          <label>{{contrast}} <input id="contrast" type="range" min="-100" max="100" value="0"><output for="contrast">0</output></label>
+          <label>{{saturation}} <input id="saturation" type="range" min="-100" max="100" value="0"><output for="saturation">0</output></label>
+          <label>{{warmth}} <input id="warmth" type="range" min="-100" max="100" value="0"><output for="warmth">0</output></label>
+          <button type="button" id="reset-grade">{{resetGrade}}</button>
+        </div>
+      </details>
+      <p id="view-note" hidden>{{viewNote}}</p>
+    </section>
+    <fieldset id="effects">
+      <legend class="unseen">{{effects}}</legend>
+      <div>
+        <label for="begin" id="begin-label"></label>
+        <select id="begin"></select>
+        <select id="begin-length" aria-label="{{changeLength}}"></select>
+      </div>
+      <div id="ending">
+        <label for="end">{{ending}}</label>
+        <select id="end"><option value="none">{{endNone}}</option><option value="black">{{endBlack}}</option></select>
+        <select id="end-length" aria-label="{{changeLength}}"></select>
+      </div>
+      <div class="loud">
+        <label for="volume">{{volume}}</label>
+        <input type="range" id="volume" min="0" max="2" step="0.05" value="1">
+        <output id="loudness" for="volume"></output>
+        <button type="button" id="mute">{{mute}}</button>
+      </div>
+    </fieldset>
+    <div id="insets" hidden>
+      <p>{{insetHint}}</p>
+      <p>{{keyHint}}</p>
+      <p id="outside-inset" role="status" hidden>{{outsideInset}}</p>
+      <template>
+        <fieldset>
+          <legend></legend>
+          <label>{{audioAt}} <input name="at" type="number" min="0" step="0.01" required></label>
+          <label>{{duration}} <input name="duration" type="number" min="0.01" step="0.01" required></label>
+          <label>{{insetSize}} <input name="scale" type="range" min="1" max="100"><output></output></label>
+          <label>{{panX}} <input name="x" type="range" min="0" max="100"><output></output></label>
+          <label>{{panY}} <input name="y" type="range" min="0" max="100"><output></output></label>
+          <label>{{rotation}} <input name="rotate" type="range" min="-360" max="360" value="0"><output></output></label>
+          <label>{{opacity}} <input name="opacity" type="range" min="0" max="100"><output></output></label>
+          <button type="button">{{erase}}</button>
+          <label>{{chroma}} <select name="chroma"><option value="">{{keyOff}}</option><option value="green">{{green}}</option><option value="blue">{{blue}}</option></select></label>
+          <div class="motion">
+            <button type="button" class="key">{{addKey}}</button>
+            <select aria-label="{{jumpKey}}" hidden><option value="">{{jumpKey}}</option></select>
+            <button type="button" class="freeze" hidden>{{freeze}}</button>
+          </div>
+        </fieldset>
+      </template>
+    </div>
+    <div id="background" hidden>
+      <p>{{audioHint}}</p>
+      <p id="outside-audio" role="status" hidden>{{outsideAudio}}</p>
+      <template>
+        <fieldset>
+          <legend></legend>
+          <label>{{audioAt}} <input type="number" min="0" step="0.01"></label>
+          <label>{{volume}} <input type="range" min="0" max="2" step="0.05"></label>
+          <output></output>
+          <button type="button">{{erase}}</button>
+        </fieldset>
+      </template>
+    </div>
+    <div id="saving" hidden>
+      <label for="progress"></label>
+      <progress id="progress" max="1" value="0"></progress>
+      <button type="button" id="stop">{{stop}}</button>
+    </div>
+    <div class="notes">
+      <p id="autosave-failed" role="alert" hidden>{{noAutosave}}</p>
+      <p id="bound" hidden>{{bound}}</p>
+      <p id="converted" hidden></p>
+      <p id="limits" hidden></p>
+      <p id="no-wave" hidden>{{noWave}}</p>
+      <p id="hint"></p>
+      <p id="status" role="status"></p>
+    </div>
+    <div id="pieces" role="group" aria-label="{{pieces}}"></div>
+  </section>
+  <section class="facts">
+    <p class="keys">{{keys}}</p>
+    <dl>
+      <div><dt>{{whyName}}</dt><dd>{{why}}</dd></div>
+      <div><dt>{{joinName}}</dt><dd>{{join}}</dd></div>
+      <div><dt>{{effectsName}}</dt><dd>{{effectsText}}</dd></div>
+      <div><dt>{{writingName}}</dt><dd>{{writing}}</dd></div>
+      <div><dt>{{filesName}}</dt><dd>{{files}}</dd></div>
+      <div><dt>{{soundName}}</dt><dd>{{sound}}</dd></div>
+      <div><dt>{{keepName}}</dt><dd>{{keep}}</dd></div>
+      <div><dt>{{privacyName}}</dt><dd>{{privacy}}</dd></div>
+      <div><dt>{{creditName}}</dt><dd>{{credit}}</dd></div>
+    </dl>
+    <p><a href="{{root}}THIRD-PARTY.txt">{{licenses}}</a></p>
+  </section>
+</main>
+<input type="file" id="project-input" accept=".json,application/json" hidden>
+<input type="file" id="audio-file" accept="audio/*,.m4a,.wav,.mp3" multiple hidden>
+<input type="file" id="inset-file" accept=".png,.jpg,.jpeg,.webp,video/*,.mkv" multiple hidden>
+<input type="file" id="restore-files" accept=".png,.jpg,.jpeg,.webp,video/*,audio/*,.mkv,.m4a" multiple hidden>
+<input type="file" id="file" accept="video/*,.mkv" multiple hidden>
+<input type="file" id="sync-file" accept=".srt,.vtt,.smi,.sami" hidden>
+<input type="file" id="subtitle-file" accept=".srt,.vtt,.smi,.sami" multiple hidden>
+</body>
+</html>

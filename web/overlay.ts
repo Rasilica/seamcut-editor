@@ -1,0 +1,32 @@
+// Shows the words over the video as they will be drawn into it.
+import { drawCaptions, type Caption } from 'seamcut/editor'
+
+export interface Layer {
+  readonly captions: readonly Caption[]
+  readonly level: number
+}
+
+export class Overlay {
+  private readonly canvas = document.createElement('canvas')
+  private layers: readonly Layer[] = []
+  private drawn = ''
+
+  /** `place` has the shape of the new video. */
+  constructor(place: HTMLElement) {
+    this.canvas.setAttribute('aria-hidden', 'true')
+    place.append(this.canvas)
+    new ResizeObserver(() => this.show(this.layers)).observe(this.canvas)
+  }
+
+  show(layers: readonly Layer[]): void {
+    this.layers = layers
+    const [width, height] = [this.canvas.clientWidth, this.canvas.clientHeight].map(size => Math.round(size * devicePixelRatio)) as [number, number]
+    // This is called for every picture that is played.
+    const key = JSON.stringify([width, height, layers.filter(({ captions }) => captions.length)])
+    if (key === this.drawn) return
+    this.drawn = key
+    Object.assign(this.canvas, { width, height })
+    const pen = this.canvas.getContext('2d')!
+    for (const { captions, level } of layers) drawCaptions(pen, width, height, captions, level)
+  }
+}
