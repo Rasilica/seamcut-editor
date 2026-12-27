@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seamcut — Local video editor</title>
+<meta name="description" content="Trim MP4, MOV and MKV videos, join clips and add captions in your browser. No video uploads.">
+<link rel="alternate" hreflang="en" href="./">
+<link rel="alternate" hreflang="ko" href="ko/">
+<meta property="og:title" content="Seamcut — Local video editor">
+<meta property="og:description" content="Trim MP4, MOV and MKV videos, join clips and add captions in your browser. No video uploads.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#play">Skip to playback</a>
+<header>
+  <p class="name">Seamcut</p>
+  <button type="button" class="open other">Start over</button>
+  <button type="button" id="load-project">Open project</button>
+  <button type="button" class="other" id="save-project" aria-keyshortcuts="Control+S Meta+S">Save project</button>
+  <nav>
+    <button type="button" id="key-help" aria-haspopup="dialog" aria-keyshortcuts="?">Shortcuts</button>
+    <a href="ko/" hreflang="ko" lang="ko">한국어</a></nav>
+</header>
+<dialog id="key-dialog" aria-labelledby="key-title">
+  <h2 id="key-title">Shortcuts</h2>
+  <dl>
+    <div><dt><kbd>Space</kbd> <kbd>K</kbd></dt><dd>Play or pause</dd></div>
+    <div><dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>Go back or forward 5 seconds</dd></div>
+    <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move one frame. Hold Shift to move one second.</dd></div>
+    <div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Jump to the start or end</dd></div>
+    <div><dt><kbd>Enter</kbd></dt><dd>Cut here</dd></div>
+    <div><dt><kbd>Delete</kbd></dt><dd>Remove or restore the selected piece</dd></div>
+    <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom in, out or fit all</dd></div>
+    <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>S</kbd></dt><dd>Save project</dd></div>
+    <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>Z</kbd></dt><dd>Undo</dd></div>
+  </dl>
+  <button type="button" id="close-keys" autofocus>Close</button>
+</dialog>
+<section id="project-files" aria-label="Open project" hidden>
+  <p>Choose all listed files. The current edit is replaced only after the files are checked. <strong id="project-names"></strong></p>
+  <button type="button" id="relink">Choose originals and open</button>
+  <button type="button" id="cancel-project">Cancel</button>
+</section>
+<main>
+  <section class="intro">
+    <span class="local">Local video editor</span>
+    <h1>Edit video without the upload.</h1>
+    <p>Trim a recording, join clips and add captions right here. For simple cuts, only the frames near the cut need re-encoding.</p>
+    <button type="button" class="open main">Open a video</button>
+    <p class="or">Or drop a video anywhere on this page.</p>
+    <div id="last" hidden>
+      <p>Your last work: <span id="last-name"></span></p>
+      <button type="button" id="go-on">Go on with it</button>
+      <button type="button" id="resume-backup" hidden>Previous autosave</button>
+      <button type="button" id="forget">Forget it</button>
+    </div>
+    <p id="forget-failed" role="alert" hidden>Some autosaves may remain. Check the site data in your browser settings.</p>
+  </section>
+  <section class="editor" aria-label="Editor">
+    <div id="screen"><span id="demo-label">Try the sample clip</span><div id="picture"><div id="players" data-label="Video"></div></div></div>
+    <svg width="0" height="0" aria-hidden="true" class="unseen">
+      <defs><filter id="color-adjust" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" id="tint"/></filter></defs>
+    </svg>
+    <div class="controls">
+      <time id="clock">0:00.00</time>
+      <div class="play">
+        <button type="button" aria-keyshortcuts="ArrowLeft" id="back" aria-label="One frame back" title="One frame back"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
+        <button type="button" id="play" aria-keyshortcuts="Space K">Play</button>
+        <button type="button" aria-keyshortcuts="ArrowRight" id="forward" aria-label="One frame forward" title="One frame forward"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
+      </div>
+      <button type="button" id="preview-sound" aria-pressed="false">Enable preview sound</button>
+      <button type="button" id="cut" aria-keyshortcuts="Enter">Cut here</button>
+      <button type="button" id="undo" disabled>Undo</button>
+      <button type="button" id="redo" disabled>Redo</button>
+      <button type="button" id="add">Add videos</button>
+      <button type="button" id="save" class="main" disabled>Save</button>
+    </div>
+    <canvas id="wave" aria-hidden="true"></canvas>
+    <div id="ribbon">
+      <div id="lane" class="lane" role="group" aria-label="Text and subtitles" hidden></div>
+      <div id="strip">
+        <div id="film"></div>
+        <input type="range" id="position" min="0" max="1" step="any" value="0" aria-label="Position in the video">
+        <div id="ghost" hidden></div>
+        <div id="from" class="end" role="slider" tabindex="0" aria-label="Where this piece begins" aria-valuemin="0" aria-valuenow="0"></div>
+        <div id="to" class="end" role="slider" tabindex="0" aria-label="Where this piece ends" aria-valuemin="0" aria-valuenow="0"></div>
+      </div>
+      <div id="output-tracks" hidden>
+        <div id="track-ruler" aria-hidden="true"></div>
+        <div id="tracks" class="lane" role="group" aria-label="Output timeline" aria-describedby="track-help"></div>
+      </div>
+    </div>
+    <p id="track-help" hidden>Output timeline · Drag a bar to move it or its ends to trim. Click to seek. Alt + ← / → moves by 0.1 s, with Shift by 1 s.</p>
+    <div class="tools">
+      <div id="piece" role="group" aria-label="This piece" hidden>
+        <button type="button" id="take"></button>
+        <button type="button" id="earlier">Move earlier</button>
+        <button type="button" id="later">Move later</button>
+      </div>
+      <button type="button" id="add-inset">Add image or video layer</button>
+      <button type="button" id="add-audio">Add background audio</button>
+      <button type="button" id="quiet" title="Keep 0.15 seconds on either side of quiet gaps of at least a second in this piece.">Remove silence</button>
+      <button type="button" id="write">Add text</button>
+      <button type="button" id="subtitles">Add a subtitle file</button>
+      <button type="button" id="sync" >Sync and add subtitles</button>
+      <button type="button" id="fit" aria-keyshortcuts="0">Fit timeline</button>
+      <label class="zoom">Zoom <input type="range" id="zoom" min="0" max="1" step="any" value="0"></label>
+    </div>
+    <section id="inspector" aria-labelledby="inspector-title">
+      <div class="tool-head">
+        <h2 id="inspector-title">Edit settings</h2>
+        <select id="tool-jump" aria-label="Jump to tool"><option value="">Jump to tool</option></select>
+      </div>
+      <fieldset id="words" hidden>
+        <legend class="unseen">Text at the needle</legend>
+        <textarea id="text" rows="2" aria-label="What it says" placeholder="Click a bar above the film to change what it says."></textarea>
+        <label>Place <select id="place"><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option></select></label>
+        <label>Size <select id="size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+        <label>Font <select id="letter-font"><option value="sans">Sans serif</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></label>
+        <label>Text color <input type="color" id="letter-color" value="#ffffff"></label>
+        <label>Background <select id="backdrop"><option value="outline">Outline</option><option value="box">Dark box</option><option value="plain">None</option></select></label>
+        <label>Motion <select id="animation"><option value="none">None</option><option value="fade">Fade</option><option value="rise">Rise</option></select></label>
+        <label>Seconds <input type="number" id="length" min="0.1" step="0.1"></label>
+        <button type="button" id="erase">Delete</button>
+        <button type="button" id="erase-file" aria-label="Delete all subtitles from this file" title="Delete all subtitles from this file" hidden>Delete all</button>
+        <label class="wide">How it is saved <select id="way"><option value="drawn">In the picture</option><option value="track">As a subtitle track</option></select></label>
+      </fieldset>
+      <details id="output-settings">
+        <summary>Export settings <output id="output-size"></output></summary>
+        <div>
+          <label>Long edge (px) <select id="output-edge"><option value="0">Original</option>
+            <option>640</option><option>1280</option><option>1920</option><option>3840</option></select></label>
+          <label>Frame rate (fps) <select id="output-fps"><option value="0">Automatic</option>
+            <option>24</option><option>25</option><option>30</option><option>50</option><option>60</option></select></label>
+          <label>Video quality <select id="output-quality">
+            <option value="auto">Automatic</option><option value="compact">Smaller file</option><option value="high">High quality</option>
+            <option value="2">2 Mbps</option><option value="5">5 Mbps</option><option value="10">10 Mbps</option><option value="20">20 Mbps</option>
+          </select></label>
+          <button type="button" id="reset-output">Reset export</button>
+        </div>
+        <p>Changing these options encodes the full picture as H.264 MP4. Mbps values are targets. Use automatic settings to retain original frames when possible.</p>
+      </details>
+      <details id="framing">
+        <summary>Speed and framing <output id="view-size"></output></summary>
+        <div>
+          <label>Speed <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+          <label>Rotate clockwise <select id="rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+          <label>Aspect ratio <select id="ratio"><option value="original">Original</option><option value="portrait">9:16</option><option value="square">1:1</option><option value="landscape">16:9</option></select></label>
+          <label>Zoom <input id="magnify" type="range" min="1" max="3" step="0.05" value="1"></label>
+          <label>Left / right <input id="pan-x" type="range" min="-100" max="100" value="0"></label>
+          <label>Up / down <input id="pan-y" type="range" min="-100" max="100" value="0"></label>
+          <button type="button" id="reset-view">Reset</button>
+        </div>
+      </details>
+      <details id="retime">
+        <summary>Speed, reverse or freeze one piece</summary>
+        <fieldset id="time-actions" aria-label="Speed, reverse or freeze one piece">
+          <label>At the playhead <select id="time-mode">
+            <option value="half">0.5×</option><option value="fast">1.5×</option><option value="double">2×</option>
+            <option value="reverse">Reverse picture and sound</option>
+            <option value="hold1">Insert still 1s</option><option value="hold2">Insert still 2s</option><option value="hold5">Insert still 5s</option>
+          </select></label>
+          <button type="button" id="apply-time">Apply to piece</button>
+        </fieldset>
+        <div>
+          <button type="button" id="stop-time" hidden>Stop</button>
+          <progress id="time-progress" max="1" value="0" aria-label="Speed, reverse or freeze one piece" hidden></progress>
+        </div>
+        <p>This makes a new local MP4 for the piece. Speed changes pitch. A still inserts silence without cutting the following scene. Original embedded subtitles and chapters are not copied to the new piece.</p>
+      </details>
+      <details id="regions">
+        <summary>Mosaic and blur</summary>
+        <p>Choose a region of the original picture on the finished timeline. Other layers and text stay visible.</p>
+        <button type="button" id="add-region">Add region here</button>
+        <template>
+          <fieldset>
+            <legend>Region</legend>
+            <label>Effect <select name="kind"><option value="mosaic">Mosaic</option><option value="blur">Blur</option></select></label>
+            <label>Start (s) <input name="at" type="number" min="0" step="0.01" required></label>
+            <label>Duration (s) <input name="duration" type="number" min="0.01" step="0.01" required></label>
+            <label>Width <input name="width" type="range" min="1" max="100"><output></output></label>
+            <label>Height <input name="height" type="range" min="1" max="100"><output></output></label>
+            <label>Left / right <input name="x" type="range" min="0" max="100"><output></output></label>
+            <label>Up / down <input name="y" type="range" min="0" max="100"><output></output></label>
+            <label>Strength <input name="strength" type="range" min="1" max="10"><output></output></label>
+            <button type="button">Delete</button>
+          </fieldset>
+        </template>
+      </details>
+      <details id="audio-fx">
+        <summary>Audio cleanup on export</summary>
+        <div>
+          <label><input type="checkbox" id="gate"> Reduce noise in pauses</label>
+          <label><input type="checkbox" id="normalize"> Normalize peaks</label>
+          <label><input type="checkbox" id="duck"> Lower background automatically</label>
+        </div>
+        <p>Uses the first original audio track. Loud sections lower the backing. Preview audio is unchanged.</p>
+      </details>
+      <details id="grading">
+        <summary>Video color</summary>
+        <div>
+          <label>Preset <select id="preset">
+            <option value="original">Original</option><option value="mono">Black and white</option>
+            <option value="vivid">Vivid</option><option value="warm">Warm</option>
+            <option value="cool">Cool</option><option value="custom" disabled>Custom</option>
+          </select></label>
+          <label>Brightness <input id="brightness" type="range" min="-100" max="100" value="0"><output for="brightness">0</output></label>
+          <label>Contrast <input id="contrast" type="range" min="-100" max="100" value="0"><output for="contrast">0</output></label>
+          <label>Saturation <input id="saturation" type="range" min="-100" max="100" value="0"><output for="saturation">0</output></label>
+          <label>Warmth <input id="warmth" type="range" min="-100" max="100" value="0"><output for="warmth">0</output></label>
+          <button type="button" id="reset-grade">Reset color</button>
+        </div>
+      </details>
+      <p id="view-note" hidden>The whole edit will be encoded as MP4. Speed changes the pitch of the original sound. Added audio keeps its speed. Original embedded subtitles and chapters are omitted.</p>
+    </section>
+    <fieldset id="effects">
+      <legend class="unseen">Effects of this piece</legend>
+      <div>
+        <label for="begin" id="begin-label"></label>
+        <select id="begin"></select>
+        <select id="begin-length" aria-label="How long it takes"></select>
+      </div>
+      <div id="ending">
+        <label for="end">Ending</label>
+        <select id="end"><option value="none">At once</option><option value="black">Fade out</option></select>
+        <select id="end-length" aria-label="How long it takes"></select>
+      </div>
+      <div class="loud">
+        <label for="volume">Volume</label>
+        <input type="range" id="volume" min="0" max="2" step="0.05" value="1">
+        <output id="loudness" for="volume"></output>
+        <button type="button" id="mute">Mute</button>
+      </div>
+    </fieldset>
+    <div id="insets" hidden>
+      <p>Layers use the finished timeline. Later layers cover earlier ones, below text. Video layers stop at their end and have no sound.</p>
+      <p>Add a keyframe, then move within the layer and adjust a slider to animate it. Keep current look removes all keyframes.</p>
+      <p id="outside-inset" role="status" hidden>Layers starting at or after the end will be left out.</p>
+      <template>
+        <fieldset>
+          <legend></legend>
+          <label>Start (s) <input name="at" type="number" min="0" step="0.01" required></label>
+          <label>Duration (s) <input name="duration" type="number" min="0.01" step="0.01" required></label>
+          <label>Size <input name="scale" type="range" min="1" max="100"><output></output></label>
+          <label>Left / right <input name="x" type="range" min="0" max="100"><output></output></label>
+          <label>Up / down <input name="y" type="range" min="0" max="100"><output></output></label>
+          <label>Rotation <input name="rotate" type="range" min="-360" max="360" value="0"><output></output></label>
+          <label>Opacity <input name="opacity" type="range" min="0" max="100"><output></output></label>
+          <button type="button">Delete</button>
+          <label>Remove background color <select name="chroma"><option value="">Off</option><option value="green">Green</option><option value="blue">Blue</option></select></label>
+          <div class="motion">
+            <button type="button" class="key">Add keyframe</button>
+            <select aria-label="Go to keyframe" hidden><option value="">Go to keyframe</option></select>
+            <button type="button" class="freeze" hidden>Keep current look</button>
+          </div>
+        </fieldset>
+      </template>
+    </div>
+    <div id="background" hidden>
+      <p>Start times use the finished video. Audio stops at the end of the video.</p>
+      <p id="outside-audio" role="status" hidden>Audio starting at or after the end of the video will be left out.</p>
+      <template>
+        <fieldset>
+          <legend></legend>
+          <label>Start (s) <input type="number" min="0" step="0.01"></label>
+          <label>Volume <input type="range" min="0" max="2" step="0.05"></label>
+          <output></output>
+          <button type="button">Delete</button>
+        </fieldset>
+      </template>
+    </div>
+    <div id="saving" hidden>
+      <label for="progress"></label>
+      <progress id="progress" max="1" value="0"></progress>
+      <button type="button" id="stop">Stop</button>
+    </div>
+    <div class="notes">
+      <p id="autosave-failed" role="alert" hidden>Autosave failed. Use Save project now to keep this edit.</p>
+      <p id="bound" hidden>This browser cannot encode this video, so cuts snap to the nearest keyframe. For frame-accurate cuts, use a browser and device with a compatible encoder.</p>
+      <p id="converted" hidden></p>
+      <p id="limits" hidden></p>
+      <p id="no-wave" hidden>This browser cannot read the waveform of one of the videos. Silence removal is unavailable for it.</p>
+      <p id="hint"></p>
+      <p id="status" role="status"></p>
+    </div>
+    <div id="pieces" role="group" aria-label="All pieces"></div>
+  </section>
+  <section class="facts">
+    <p class="keys">Keys: <kbd>Space</kbd> plays, <kbd>←</kbd> and <kbd>→</kbd> go one frame back or forward, with <kbd>Shift</kbd> one second, and <kbd>Enter</kbd> cuts. <kbd>Delete</kbd> takes the piece at the needle out or puts it back, <kbd>Alt</kbd> with <kbd>←</kbd> or <kbd>→</kbd> moves it, and <kbd>+</kbd> and <kbd>−</kbd> zoom. On a bar with text, <kbd>Alt</kbd> with <kbd>←</kbd> or <kbd>→</kbd> moves the text, <kbd>↑</kbd> and <kbd>↓</kbd> go to the bar before or after, <kbd>Enter</kbd> changes what it says, and <kbd>Delete</kbd> deletes it.</p>
+    <dl>
+      <div><dt>Why only a few frames</dt><dd>Most frames of a video are stored as changes to earlier ones, with a complete frame only every few seconds. That is why other tools either move your cut to the next complete frame or encode the whole video again, which takes long and costs quality. Here only the frames from your cut to the next complete one are made new.</dd></div>
+      <div><dt>Several videos</dt><dd>The new video has the size and format of the one that most of it comes from. Videos of the same size and format are copied like that one, even when they come from another camera or program. Only videos of another size or format are encoded again to match, and the page says which ones those are.</dd></div>
+      <div><dt>Transitions and volume</dt><dd>Two pieces can blend into each other, go through black, or change only their sound gently. The video can fade in and out, and every piece can be up to twice as loud, quieter or silent. Only the frames and the sound that change are made new. A cross-fade makes the video shorter by its own length, as both pieces are seen at the same time.</dd></div>
+      <div><dt>Text and subtitles</dt><dd>Text appears over the picture for as long as you like, and stays with what is seen there when you cut and move pieces. You can also add an SRT, VTT or SMI subtitle file, by dropping it on the page as well. Text and subtitles are either drawn into the picture, which makes only the frames behind them new, or saved as a subtitle track that players can show and hide, which leaves every frame as it was.</dd></div>
+      <div><dt>Videos that work</dt><dd>MP4, MOV and MKV files with H.264 or HEVC video, as cameras, phones and screen recorders make them, and HDR as well. HDR video, and in some browsers all HEVC video, can only be cut at complete frames, so there a cut goes to the nearest one. Interlaced video does not work yet.</dd></div>
+      <div><dt>Sound and subtitles</dt><dd>All sound tracks are copied without encoding them, unless videos with different kinds of sound are joined or you change the sound. Background audio is mixed into the first track. A silent video gets a new AAC track when you add sound. At a cut the sound can be off by up to a hundredth of a second. Ordinary MP4 and MOV cuts keep subtitle tracks and chapters. Changing speed or framing or adding layers re-encodes the entire video as MP4 with AAC audio and omits original subtitles and chapters.</dd></div>
+      <div><dt>Closing the page</dt><dd>This browser remembers edits and file details. Keep the originals to resume. Chrome and Edge can reopen the main videos. Choose layer and background files again when asked.</dd></div>
+      <div><dt>Privacy</dt><dd>Your browser does all the work. The page is not allowed to connect to any other server.</dd></div>
+      <div><dt>The clip</dt><dd>From <a href="https://mango.blender.org">Tears of Steel</a>, © Blender Foundation, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</dd></div>
+    </dl>
+    <p><a href="THIRD-PARTY.txt">Licenses of the code in this page</a></p>
+  </section>
+</main>
+<input type="file" id="project-input" accept=".json,application/json" hidden>
+<input type="file" id="audio-file" accept="audio/*,.m4a,.wav,.mp3" multiple hidden>
+<input type="file" id="inset-file" accept=".png,.jpg,.jpeg,.webp,video/*,.mkv" multiple hidden>
+<input type="file" id="restore-files" accept=".png,.jpg,.jpeg,.webp,video/*,audio/*,.mkv,.m4a" multiple hidden>
+<input type="file" id="file" accept="video/*,.mkv" multiple hidden>
+<input type="file" id="sync-file" accept=".srt,.vtt,.smi,.sami" hidden>
+<input type="file" id="subtitle-file" accept=".srt,.vtt,.smi,.sami" multiple hidden>
+</body>
+</html>
