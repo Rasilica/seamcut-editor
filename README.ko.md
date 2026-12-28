@@ -1,5 +1,5 @@
 <h1 align="center">Seamcut 편집기</h1>
-<p align="center">영상을 올리지 않고 브라우저에서 자르고, 잇고, 자막을 넣으세요.</p>
+<p align="center">브라우저에서 영상을 자르고 이어 붙이며 자막을 넣으세요. 업로드할 필요가 없습니다.</p>
 <p align="center">
   <img alt="release v0.1.0-beta.2" src="https://img.shields.io/badge/release-v0.1.0--beta.2-087f70?style=flat-square">
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-526378?style=flat-square">
@@ -7,7 +7,7 @@
   <img alt="target Browser" src="https://img.shields.io/badge/target-Browser-7857a2?style=flat-square">
 </p>
 <p align="center">
-  <a href="https://rasilica.github.io/seamcut-editor/ko/"><img src="docs/demo.gif" width="540" alt="Seamcut 편집기 · 영상을 올리지 않고 브라우저에서 자르고, 잇고, 자막을 넣으세요."></a>
+  <a href="https://rasilica.github.io/seamcut-editor/ko/"><img src="docs/demo.gif" width="540" alt="Seamcut 편집기 · 브라우저에서 영상을 자르고 이어 붙이며 자막을 넣으세요. 업로드할 필요가 없습니다."></a>
 </p>
 <p align="center">
   <strong><a href="https://rasilica.github.io/seamcut-editor/ko/">편집기 열기</a></strong> ·
