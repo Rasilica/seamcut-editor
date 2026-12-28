@@ -19,9 +19,14 @@ export class Overlay {
   }
 
   show(layers: readonly Layer[]): void {
-    this.layers = layers
     const [width, height] = [this.canvas.clientWidth, this.canvas.clientHeight].map(size => Math.round(size * devicePixelRatio)) as [number, number]
-    // This is called for every picture that is played.
+    // Most frames carry the same immutable words. Animated captions may have new objects.
+    if (width === this.canvas.width && height === this.canvas.height && layers.length === this.layers.length &&
+        layers.every(({ level, captions }, i) => {
+          const last = this.layers[i]!
+          return level === last.level && captions.length === last.captions.length && captions.every((word, j) => word === last.captions[j])
+        })) return
+    this.layers = layers
     const key = JSON.stringify([width, height, layers.filter(({ captions }) => captions.length)])
     if (key === this.drawn) return
     this.drawn = key

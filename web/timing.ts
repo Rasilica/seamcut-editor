@@ -1,4 +1,12 @@
-import { startOf, type Edit, type Part, type Plan, type Side } from 'seamcut-timeline'
+import { lengthOf, startOf, type Edit, type Part, type Plan, type Side } from 'seamcut-timeline'
+
+/** Keep the same source frame after an edit, preferring the same piece if it still exists. */
+export function whereIs(next: Edit, id: number, source: number, time: number, previous: number): number {
+  const includes = (piece: Edit[number]) => piece.source === source && piece.from <= time + .0005 && time < piece.to - .0005
+  const same = indexOfId(next, id)
+  const index = same >= 0 && includes(next[same]!) ? same : next.findIndex(includes)
+  return index < 0 ? Math.min(previous, lengthOf(next)) : startOf(next, index) + time - next[index]!.from
+}
 
 const indexes = new WeakMap<Edit, ReadonlyMap<number, number>>()
 

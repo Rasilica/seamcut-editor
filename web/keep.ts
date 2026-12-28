@@ -1,5 +1,5 @@
 // Remembers in this browser what was done to which files, but not the files themselves.
-import { ask, chooseFiles, reopen, type Chosen } from './files.ts'
+import { ask, chooseFiles, reopen, sampleOf, type Chosen } from './files.ts'
 import { encodeProject, parseProject } from './project.ts'
 import { activeSounds, type View } from 'seamcut/editor'
 import { validate, type Inset } from 'seamcut-compose'
@@ -13,6 +13,7 @@ export interface KeptFile {
   readonly name: string
   readonly size: number
   readonly lastModified?: number
+  readonly sample?: string
   /** Opens the file again without choosing it, where the browser can do that. */
   readonly handle?: FileSystemFileHandle | undefined
 }
@@ -55,7 +56,21 @@ async function withStore<T>(mode: IDBTransactionMode, use: (store: IDBObjectStor
 
 const PREVIOUS = 'previous'
 const RECOVERY = 'seamcut:unfinished'
-let pending: Kept | undefined
+type LocalCopy = Kept & { readonly savedAt?: number }
+let pending: LocalCopy | undefined
+let interrupted: LocalCopy | undefined
+let newest = 0
+
+function stamp(copy?: LocalCopy): number {
+  const at = copy?.savedAt
+  return at !== undefined && Number.isSafeInteger(at) && at > 0 && at < Number.MAX_SAFE_INTEGER ? at : 0
+}
+
+function project(copy?: LocalCopy): Kept | undefined {
+  if (!copy) return
+  const { savedAt: _, ...kept } = copy
+  return kept
+}
 
 // A reload can cancel the IndexedDB open request before a transaction starts.
 export function preservePending(): void {
@@ -65,50 +80,70 @@ export function preservePending(): void {
 }
 
 function clearPending(): void {
-  pending = undefined
+  pending = interrupted = undefined
   sessionStorage.removeItem(RECOVERY)
 }
 
 export async function keep(kept: Kept): Promise<void> {
-  pending = kept
+  newest = Math.max(Date.now(), newest + 1)
+  const copy = { ...kept, savedAt: newest }
+  pending = copy
   await withStore('readwrite', store => {
     const previous = store.get(KEY)
     previous.addEventListener('success', () => {
-      if (previous.result) store.put(previous.result, PREVIOUS)
+      // A tab recovery is newer than the last transaction that reached disk.
+      const prior = interrupted ?? previous.result
+      if (prior) store.put(prior, PREVIOUS)
     })
-    return answerOf(store.put(kept, KEY))
+    return answerOf(store.put(copy, KEY))
   })
-  if (pending === kept) {
+  interrupted = undefined
+  if (pending === copy) {
     try { clearPending() }
     catch (error) { console.warn('Could not clear the pending edit', error) }
   }
 }
 
 export async function recall(): Promise<[Kept | undefined, Kept | undefined]> {
-  let recovery: Kept | undefined
+  let recovery: LocalCopy | undefined
   let json: string | null = null
   try {
     json = sessionStorage.getItem(RECOVERY)
-    if (json) recovery = parseProject(json)
+    if (json) {
+      interrupted = recovery = parseProject(json)
+      newest = Math.max(newest, stamp(recovery))
+    }
   } catch (error) { console.warn('Could not read the pending edit', error) }
   try {
     const [last, previous] = await withStore('readonly', store =>
-      Promise.all([answerOf<Kept | undefined>(store.get(KEY)), answerOf<Kept | undefined>(store.get(PREVIOUS))]))
-    if (recovery && (!last || encodeProject(last) !== json)) return [recovery, last]
-    return [last, previous]
+      Promise.all([answerOf<LocalCopy | undefined>(store.get(KEY)), answerOf<LocalCopy | undefined>(store.get(PREVIOUS))]))
+    newest = Math.max(newest, stamp(last))
+    // A read-only tab may still contain an older recovery after a successful commit.
+    if (recovery && (!last || stamp(recovery) > stamp(last) ||
+      (!stamp(last) && encodeProject(last) !== json))) return [project(recovery), project(last)]
+    interrupted = undefined
+    return [project(last), project(previous)]
   } catch (error) {
     if (!recovery) throw error
     console.warn('Could not read autosave history', error)
-    return [recovery, undefined]
+    return [project(recovery), undefined]
   }
 }
 
 export function describeFile({ file, handle, origin }: Chosen) {
   const { name, size, lastModified } = origin?.file ?? file
-  return { name, size, lastModified, handle, ...(origin && { steps: origin.steps }) }
+  const sample = sampleOf(origin?.file ?? file)
+  return { name, size, lastModified, handle, ...(sample && { sample }), ...(origin && { steps: origin.steps }) }
 }
 
-export function snapshot(work: { edit: Edit; words: AllWords; view: View; insets: readonly Inset[]; background: readonly Layer[] }, videos: readonly Chosen[]): Kept {
+export interface Work {
+  readonly edit: Edit; readonly words: AllWords
+  readonly insets: readonly Inset[]
+  readonly background: readonly Layer[]
+  readonly view: View
+}
+
+export function snapshot(work: Work, videos: readonly Chosen[]): Kept {
   const used = [...new Set(work.edit.map(piece => piece.source))].sort((a, b) => a - b)
   const map = new Map(used.map((source, index) => [source, index]))
   return {
@@ -128,7 +163,7 @@ export function describeLayer({ file, ...settings }: Layer) {
 }
 
 /** Ask for missing videos, images and sound files together, in any order. */
-export async function restore(last: Kept, askAgain: (missing: string[], retry?: Kept) => void, lost: (names: string[]) => void) {
+export async function restore(last: Kept, askAgain: (missing: string[], retry?: Kept) => void, lost: (names: string[], ambiguous?: boolean) => void) {
   const { files, background = [], insets = [] } = last
   const all = [...files, ...background, ...insets]
   const again = await Promise.all(all.map(({ handle }) => handle ? reopen(handle) : null))
@@ -145,15 +180,23 @@ export async function restore(last: Kept, askAgain: (missing: string[], retry?: 
       ? (await ask(document.getElementById('restore-files') as HTMLInputElement)).map(file => ({ file }))
       : await chooseFiles(document.getElementById('file') as HTMLInputElement)
     if (!chosen.length) return
-    for (const [i, file] of all.entries()) found[i] ??= chosen.find(one => isSame(one.file, file)) ?? null
+    for (const [i, file] of all.entries()) {
+      if (found[i]) continue
+      const matches = chosen.filter(one => isSame(one.file, file))
+      if (matches.length > 1) {
+        lost([file.name], true)
+        return
+      }
+      found[i] = matches[0] ?? null
+    }
   }
   const absent = all.filter((_, i) => !found[i])
   if (absent.length) {
     lost(absent.map(file => file.name))
     return
   }
-  const layers = background.map(({ at, volume, offset = 0, duration }, i) =>
-    ({ at, volume, offset, ...(duration !== undefined && { duration }), file: found[files.length + i]!.file }))
+  const layers = background.map(({ at, volume, offset = 0, duration, locked, off }, i) =>
+    ({ at, volume, offset, ...(locked && { locked }), ...(off && { off }), ...(duration !== undefined && { duration }), file: found[files.length + i]!.file }))
   activeSounds(layers, Infinity)
   const chosen = found.slice(0, files.length) as Chosen[]
   for (const [i, { steps }] of files.entries()) {
@@ -161,8 +204,8 @@ export async function restore(last: Kept, askAgain: (missing: string[], retry?: 
   }
   return {
     chosen,
-    insets: insets.map(({ at, duration, scale, x, y, opacity, offset, rotate, keys, chroma }, i) =>
-      validate({ at, duration, scale, x, y, opacity, ...(offset !== undefined && { offset }),
+    insets: insets.map(({ at, duration, scale, x, y, opacity, offset, rotate, keys, chroma, locked, off }, i) =>
+      validate({ ...(locked && { locked }), ...(off && { off }), at, duration, scale, x, y, opacity, ...(offset !== undefined && { offset }),
         ...(chroma !== undefined && { chroma }), ...(rotate !== undefined && { rotate }), ...(keys !== undefined && { keys }),
         file: found[files.length + background.length + i]!.file })),
     layers,
@@ -180,5 +223,6 @@ export async function forget(): Promise<void> {
   }
 }
 
-/** The time of a file is not compared, as phones hand out a new copy each time. */
-export const isSame = (a: KeptFile | File, b: KeptFile | File): boolean => a.name === b.name && a.size === b.size
+/** Copies may have new timestamps. Older projects only know the name and size. */
+export const isSame = (file: File, ref: KeptFile): boolean => file.name === ref.name && file.size === ref.size &&
+  (ref.sample === undefined || sampleOf(file) === ref.sample)

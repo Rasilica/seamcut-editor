@@ -4,10 +4,11 @@ import { lengths } from './timing.ts'
 import { ask } from './files.ts'
 import { Gains } from './gains.ts'
 
-export type Layer = Background & { readonly file: File }
+export type Layer = Background & { readonly file: File; readonly locked?: boolean; readonly off?: boolean }
 type Layers = readonly Layer[]
 
 interface Editor {
+  current(): object
   time(): number
   pause(): void
   change(layers: Layers, key?: string): void
@@ -43,18 +44,18 @@ export class BackgroundPanel {
     const button = document.getElementById('add-audio') as HTMLButtonElement
     button.onclick = async () => {
       editor.pause()
-      const before = this.layers
+      const before = editor.current()
       const at = Math.round(editor.time() * 100) / 100
       button.disabled = true
       try {
         const files = await ask(document.getElementById('audio-file') as HTMLInputElement)
         for (const file of files) await measureAudio(file)
-        if (before === this.layers && files.length) {
-          editor.change([...before, ...files.map(file => ({ file, at, volume: 0.3 }))])
-          editor.tell('')
-        }
+        if (!files.length) return
+        if (editor.current() !== before) return editor.tell(editor.text.timelineChanged!)
+        editor.change([...this.layers, ...files.map(file => ({ file, at, volume: 0.3 }))])
+        editor.tell('')
       } catch {
-        if (before === this.layers) editor.tell(editor.text.audioFailed!)
+        if (before === editor.current()) editor.tell(editor.text.audioFailed!)
       } finally {
         button.disabled = false
       }
@@ -73,6 +74,9 @@ export class BackgroundPanel {
       layers.forEach(({ file }, i) => this.addRow(file, i))
     }
     this.panel.querySelectorAll('fieldset').forEach((row, i) => {
+      row.disabled = !!layers[i]!.locked
+      row.querySelector<HTMLInputElement>('[name=locked]')!.checked = row.disabled
+      row.querySelector<HTMLInputElement>('[name=off]')!.checked = !!layers[i]!.off
       const { at, volume } = layers[i]!
       row.querySelector<HTMLInputElement>('[type=number]')!.value = String(at)
       row.querySelector<HTMLInputElement>('[type=range]')!.value = String(volume)
@@ -82,7 +86,7 @@ export class BackgroundPanel {
 
   private addRow(file: File, i: number): void {
     const row = this.template.content.firstElementChild!.cloneNode(true) as HTMLFieldSetElement
-    row.querySelector('legend')!.textContent = (i + 1) + ' · ' + file.name
+    row.querySelector('legend span')!.textContent = (i + 1) + ' · ' + file.name
     const at = row.querySelector<HTMLInputElement>('[type=number]')!
     const volume = row.querySelector<HTMLInputElement>('[type=range]')!
     const set = (change: Partial<Layer>, key?: string) => {
@@ -93,6 +97,10 @@ export class BackgroundPanel {
       else at.value = String(this.layers[i]!.at)
     }
     volume.oninput = () => set({ volume: volume.valueAsNumber }, 'audio volume ' + i)
+    for (const name of ['locked', 'off'] as const) {
+      const input = row.querySelector<HTMLInputElement>('[name=' + name + ']')!
+      input.onchange = () => set({ [name]: input.checked })
+    }
     row.querySelector('button')!.onclick = () => this.editor.change(this.layers.filter((_, index) => index !== i))
     this.panel.append(row)
   }
@@ -126,7 +134,7 @@ export class BackgroundPanel {
     this.players.forEach((player, i) => {
       const { at, volume, offset: start = 0, duration = Infinity } = this.layers[i]!
       const offset = time - at + start
-      if (!volume || time < at || time >= at + duration || offset >= player.duration) {
+      if (this.layers[i]!.off || !volume || time < at || time >= at + duration || offset >= player.duration) {
         player.muted = true
         return player.pause()
       }

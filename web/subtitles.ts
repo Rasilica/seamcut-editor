@@ -7,12 +7,29 @@ const LETTERS: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"',
 
 export const isSubtitleFile = ({ name }: { readonly name: string }): boolean => /\.(srt|vtt|smi|sami)$/i.test(name)
 
-const baseOf = (name: string): string => name.replace(/\.\w+$/, '').toLowerCase()
+const baseOf = (name: string): string => name.replace(/\.\w+$/, '').normalize().toLowerCase()
 
 /** The number of the video that a subtitle file belongs to by its name, as `film.ko.srt` does to `film.mp4`, or -1. */
 export function videoFor(name: string, videos: readonly string[]): number {
-  const fitting = videos.filter(video => baseOf(name).startsWith(baseOf(video)))
-  return videos.indexOf(fitting.sort((a, b) => b.length - a.length)[0] ?? '')
+  const stem = baseOf(name)
+  let best = -1, length = 0
+  for (const [index, video] of videos.entries()) {
+    const base = baseOf(video)
+    if (!base || base.length < length || !stem.startsWith(base)) continue
+    if (stem.length !== base.length && !/[. _-]/.test(stem[base.length]!)) continue
+    best = base.length === length ? -1 : index
+    length = base.length
+  }
+  return best
+}
+
+/** A sidecar supplied with a video belongs to that incoming file, even if a namesake is open. */
+export function subtitleSource(name: string, videos: readonly File[], current: number | undefined, incoming: readonly File[]): number {
+  const candidates = incoming.length ? incoming : videos
+  const named = videoFor(name, candidates.map(file => file.name))
+  if (!incoming.length) return named < 0 ? current ?? -1 : named
+  const target = incoming.length === 1 ? incoming[0] : incoming[named]
+  return target ? videos.indexOf(target) : -1
 }
 
 export const readSubtitles = async (file: Blob, language: string): Promise<Caption[]> => parse(decode(new Uint8Array(await file.arrayBuffer())), language)

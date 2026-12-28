@@ -55,6 +55,7 @@ export class Framing {
     document.getElementById('output-size')!.textContent = width + ' × ' + height + (fps ? ' · ' + fps + ' fps' : '')
     const { style } = this.picture
     style.setProperty('--shape', String(width / height))
+    style.setProperty('--native-width', width + 'px')
     const side = view.rotate % 180 !== 0
     const percent = (n: number) => n * 100 + '%'
     const dx = ((w - crop.width) / 2 - crop.left) / (side ? h : w)

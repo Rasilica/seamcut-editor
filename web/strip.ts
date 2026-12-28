@@ -1,6 +1,7 @@
 // All pieces as a strip of film, with the ends of the current one to drag.
 import { clock, lengthOf, placeAt, startOf, type Edit, type Piece, type Plan, type Side } from 'seamcut-timeline'
 import { note, type SmallPictures } from './film.ts'
+import { filmRuler } from './ruler.ts'
 
 export interface Filmed {
   readonly pictures: SmallPictures
@@ -50,16 +51,31 @@ interface Drag {
 
 const element = <E extends HTMLElement>(id: string): E => document.getElementById(id) as E
 
+/** Include the partial pixel at the left edge, even when several short clips share it. */
+export function* visibleFilm(edit: Edit, scale: number, seen: number, width: number) {
+  const first = Math.max(0, placeAt(edit, (seen - 1) / scale).index - 1)
+  for (let index = first; index < edit.length; index++) {
+    const start = startOf(edit, index) * scale
+    if (start >= seen + width) break
+    const piece = edit[index]!
+    const left = Math.floor(Math.max(0, seen - start))
+    const right = Math.min((piece.to - piece.from) * scale, seen + width - start)
+    if (right > left) yield { index, left, width: Math.ceil(right - left) }
+  }
+}
+
 export class Strip {
   private readonly on: OnStrip
   private readonly ribbon = element('ribbon')
   private readonly strip = element('strip')
   private readonly film = element('film')
+  private readonly drawRuler = filmRuler(element('film-ruler'))
   private readonly ghost = element('ghost')
   private readonly position = element<HTMLInputElement>('position')
   private readonly zoom = element<HTMLInputElement>('zoom')
   private readonly ends: Readonly<Record<Side, HTMLElement>> = { from: element('from'), to: element('to') }
-  private readonly shown = new Map<number, { box: HTMLElement; canvas: HTMLCanvasElement }>()
+  private readonly shown = new Map<number, HTMLElement>()
+  private readonly painted = new Map<number, HTMLCanvasElement>()
   private marked: HTMLElement | undefined
   private edit: Edit = []
   private now = 0
@@ -89,12 +105,12 @@ export class Strip {
     this.strip.style.inlineSize = `${lengthOf(edit) * scale}px`
     this.position.max = String(lengthOf(edit))
     const ids = new Set(edit.map(({ id }) => id))
-    for (const [id, { box }] of this.shown) if (!ids.has(id)) {
+    for (const [id, box] of this.shown) if (!ids.has(id)) {
       box.remove()
       this.shown.delete(id)
     }
     for (const [index, piece] of edit.entries()) {
-      const { box } = this.boxOf(piece)
+      const box = this.boxOf(piece)
       box.style.insetInlineStart = `${startOf(edit, index) * scale}px`
       box.style.inlineSize = `${(piece.to - piece.from) * scale}px`
       box.classList.toggle('removed', piece.isRemoved)
@@ -117,7 +133,7 @@ export class Strip {
 
   /** Marks a piece while it is pointed at elsewhere. */
   point(id: number, isPointed: boolean): void {
-    this.shown.get(id)?.box.classList.toggle('pointed', isPointed)
+    this.shown.get(id)?.classList.toggle('pointed', isPointed)
   }
 
   /** Draws again soon, once for all that happens until then. */
@@ -173,13 +189,21 @@ export class Strip {
     return END + time * this.scale
   }
 
-  private boxOf(piece: Piece): { box: HTMLElement; canvas: HTMLCanvasElement } {
+  private boxOf(piece: Piece): HTMLElement {
     const known = this.shown.get(piece.id)
     if (known) return known
-    const made = { box: document.createElement('div'), canvas: document.createElement('canvas') }
-    made.box.append(made.canvas)
-    this.shown.set(piece.id, made)
-    return made
+    const box = document.createElement('div')
+    this.shown.set(piece.id, box)
+    return box
+  }
+
+  private canvasOf(piece: Piece): HTMLCanvasElement {
+    const known = this.painted.get(piece.id)
+    if (known) return known
+    const canvas = document.createElement('canvas')
+    this.boxOf(piece).append(canvas)
+    this.painted.set(piece.id, canvas)
+    return canvas
   }
 
   /** Draws the small pictures that are seen, and asks for those that are missing. */
@@ -188,17 +212,16 @@ export class Strip {
     const height = this.film.clientHeight
     const seen = this.ribbon.scrollLeft - END - BEYOND
     const seenWidth = this.ribbon.clientWidth + 2 * BEYOND
+    this.drawRuler(lengthOf(this.edit), scale, seen + BEYOND, this.ribbon.clientWidth)
     const missing = new Map<Filmed, number[]>()
     const distanceOf = ({ shape }: Filmed) => (height * Math.min(1, shape)) / scale
-    for (const [index, piece] of this.edit.entries()) {
-      const { canvas } = this.boxOf(piece)
-      const start = startOf(this.edit, index) * scale
-      const left = Math.floor(Math.max(0, seen - start))
-      const right = Math.min((piece.to - piece.from) * scale, seen + seenWidth - start)
-      canvas.hidden = right <= left
-      if (canvas.hidden) continue
+    const visible = new Set<number>()
+    for (const { index, left, width } of visibleFilm(this.edit, scale, seen, seenWidth)) {
+      const piece = this.edit[index]!
+      visible.add(piece.id)
+      const canvas = this.canvasOf(piece)
       const film = this.on.filmOf(piece)
-      const seenPart = { left, width: Math.ceil(right - left), height, scale }
+      const seenPart = { left, width, height, scale }
       const times = drawFilm(canvas, film, piece.from, distanceOf(film), seenPart)
       const part = this.on.partOf(piece)
       if (part) drawEffects(canvas, part, piece.from, seenPart)
@@ -206,12 +229,17 @@ export class Strip {
       if (wanted) wanted.push(...times)
       else missing.set(film, times)
     }
+    for (const [id, canvas] of this.painted) if (!visible.has(id)) {
+      canvas.width = 0
+      canvas.remove()
+      this.painted.delete(id)
+    }
     for (const [film, times] of missing) film.pictures.read(times, distanceOf(film)).catch(note)
   }
 
   private placeEnds(): void {
     const { current, drag } = this
-    const box = this.shown.get(this.edit[current]?.id ?? -1)?.box
+    const box = this.shown.get(this.edit[current]?.id ?? -1)
     if (box !== this.marked) {
       this.marked?.classList.remove('current')
       box?.classList.add('current')

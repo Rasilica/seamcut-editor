@@ -13,6 +13,9 @@
     "seamcut-timeline": "0.1.0",
     "seamcut-compose": "0.1.0",
     "@types/dom-webcodecs": "0.1.19",
+    "fflate": "0.8.3",
+    "three": "0.188.0",
+    "@types/three": "0.188.0",
     "mediabunny": "1.66.8"
   },
   "devDependencies": {

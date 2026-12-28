@@ -1,6 +1,8 @@
 import type { Answer, Order, Prepare } from './worker.ts'
+import type { Chosen } from './files.ts'
+import type { Outcome } from './outcome.ts'
 import { pack } from './transfer.ts'
-import { workspace } from './workspace.ts'
+import { discardJob, workspace } from './workspace.ts'
 export { tidy } from './workspace.ts'
 
 const LONGEST_NAME = 200
@@ -45,6 +47,34 @@ export async function chooseTarget(name: string, like: string): Promise<FileSyst
   }
 }
 
+/** Protect every source, including the originals behind retimed clips and inactive layers. */
+export async function isInput(to: FileSystemFileHandle, inputs: readonly Chosen[]): Promise<boolean> {
+  let existing: File | undefined
+  for (const { handle, file, origin } of inputs) {
+    if (handle) {
+      if (await to.isSameEntry(handle)) return true
+      continue
+    }
+    // A plain file input exposes no path. Refuse an indistinguishable destination.
+    const source = origin?.file ?? file
+    if (to.name !== source.name) continue
+    existing ??= await to.getFile()
+    if (existing.size === source.size && existing.lastModified === source.lastModified) return true
+  }
+  return false
+}
+
+/** Stop is available while the encoder check is pending, before a worker exists. */
+export function prepareExport(name: string, like: string, outcome: Promise<Outcome>, stop: HTMLButtonElement, inputs: readonly Chosen[]) {
+  const stopped = new Promise<null>(resolve => { stop.onclick = () => resolve(null) })
+  const destination = chooseTarget(name, like).then(async to => {
+    if (!to) return
+    if (typeof to !== 'string' && await isInput(to, inputs)) return 'source' as const
+    return { to, ...await outcome }
+  })
+  return Promise.race([destination, stopped])
+}
+
 export function download(name: string, video: Blob): void {
   const href = URL.createObjectURL(video)
   Object.assign(document.createElement('a'), { href, download: name }).click()
@@ -60,11 +90,16 @@ export function save(order: Order | Prepare, onProgress: (done: number) => void)
   try { worker = new Worker(address, { type: 'module' }) }
   catch (error) { URL.revokeObjectURL(address); throw error }
   let stopped = false
+  let scratch: { tab: string; id: string } | undefined
   let stop = () => {}
   const done = new Promise<Extract<Answer, { kind: 'done' }> | null>((resolve, reject) => {
     stop = () => { stopped = true; resolve(null) }
     const job = 'clips' in order ? { ...order, ...pack(order.clips) } : order
-    workspace().then(tab => { if (!stopped) worker.postMessage({ ...job, tab }) }).catch(reject)
+    workspace().then(tab => {
+      if (stopped) return
+      if (tab) scratch = { tab, id: crypto.randomUUID() }
+      worker.postMessage({ ...job, tab, jobId: scratch?.id })
+    }).catch(reject)
     worker.addEventListener('messageerror', () => reject(new DOMException('Unreadable worker reply', 'DataCloneError')))
     worker.onerror = event => reject(new Error(event.message))
     worker.onmessage = ({ data }: MessageEvent<Answer>) => {
@@ -72,7 +107,9 @@ export function save(order: Order | Prepare, onProgress: (done: number) => void)
       try {
         if (data.kind === 'progress') return onProgress(data.done)
         if (data.kind === 'failed') return reject(new SaveFailed(data))
-        if ('to' in order && typeof order.to === 'string') download(order.to, data.file!)
+        if ('to' in order && !order.collect && typeof order.to === 'string') download(order.to, data.file!)
+        // Downloads and prepared clips may still read their backing files.
+        if (data.file) scratch = undefined
         resolve(data)
       } catch (error) {
         reject(error)
@@ -81,6 +118,7 @@ export function save(order: Order | Prepare, onProgress: (done: number) => void)
   }).finally(() => {
     worker.terminate()
     URL.revokeObjectURL(address)
+    if (scratch) void discardJob(scratch.tab, scratch.id)
   })
   return { done, stop }
 }

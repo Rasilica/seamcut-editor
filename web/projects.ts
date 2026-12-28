@@ -6,6 +6,7 @@ import { download } from './save.ts'
 
 interface Editor {
   pause(): void
+  afterEdit(command: () => void): () => void
   snapshot(): Kept
   load(project: Kept): Promise<boolean>
   tell(message: string): void
@@ -60,7 +61,7 @@ export function projects(editor: Editor) {
   const failed = () => tell(text.invalidProject!)
   let pending: Kept | undefined
 
-  button('save-project').onclick = () => {
+  button('save-project').onclick = editor.afterEdit(() => {
     try {
       const project = editor.snapshot()
       const json = encodeProject(project)
@@ -70,7 +71,7 @@ export function projects(editor: Editor) {
     } catch {
       tell(text.projectFailed!)
     }
-  }
+  })
 
   const clear = () => {
     pending = undefined

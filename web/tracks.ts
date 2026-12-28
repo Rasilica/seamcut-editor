@@ -23,6 +23,7 @@ interface Editor {
 }
 
 interface Bar {
+  readonly locked: boolean
   readonly key: string
   readonly kind: keyof Media
   readonly index: number
@@ -33,13 +34,17 @@ interface Bar {
   readonly text: string
 }
 
-/** Measure again when reopening, including projects saved before there were tracks. */
+/** Return the first source with no recording left after its trim, before replacing the active edit. */
 export async function measureTracks({ layers, insets }: { layers: readonly Layer[]; insets: readonly Inset[] }) {
-  for (const { file } of layers) await measureAudio(file)
-  for (const { file } of insets) {
-    const item = await source(file)
-    lengths.set(file, item.length)
+  for (const layer of layers) {
+    await measureAudio(layer.file)
+    if (span(layer, lengths.get(layer.file)!) <= 0) return layer.file.name
+  }
+  for (const layer of insets) {
+    const item = await source(layer.file)
     await item.close()
+    if (span(layer, item.length) <= 0) return layer.file.name
+    lengths.set(layer.file, item.length)
   }
 }
 
@@ -58,6 +63,7 @@ export class Tracks {
   constructor(editor: Editor) {
     this.editor = editor
     this.lane = new Lane<Bar>(this.place, {
+      needle: editor.time,
       info: bar => bar,
       labelOf: bar => bar.text,
       choose: (_, time) => this.seek(time),
@@ -117,7 +123,7 @@ export class Tracks {
         const length = Math.min(span(layer, lengths.get(file)!), this.end - at)
         if (!(length > 0)) continue
         bars.push({
-          kind, index, at, length, row: bars.length, key: kind + '-' + index, id: audio ? -1 - index : index,
+          locked: !!layer.locked, kind, index, at, length, row: bars.length, key: kind + '-' + index, id: audio ? -1 - index : index,
           text: label + ' ' + (index + 1) + ' · ' + clock(at, 2) + ' – ' + clock(at + length, 2) + ' · ' + file.name,
         })
       }

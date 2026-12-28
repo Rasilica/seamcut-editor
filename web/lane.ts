@@ -1,6 +1,7 @@
 import type { Side } from 'seamcut-timeline'
 
 interface Span {
+  readonly locked?: boolean
   readonly key: string
   readonly at: number
   readonly length: number
@@ -8,6 +9,7 @@ interface Span {
 }
 
 interface OnLane<Bar> {
+  needle(): number
   info(bar: Bar): { id: number; text: string; isTrack?: boolean | undefined }
   labelOf(bar: Bar): string
   choose(bar: Bar, time: number): void
@@ -55,7 +57,10 @@ export class Lane<Bar extends Span> {
       if (drag?.pointer !== event.pointerId) return
       const way = event.clientX - drag.x
       drag.isMoving ||= Math.abs(way) >= LEAST_WAY
-      if (drag.isMoving) on.pull(drag.bar, drag.side, drag.bar.at + (drag.side === 'to' ? drag.bar.length : 0) + way / this.scale)
+      if (!drag.isMoving || drag.bar.locked) return
+      const time = drag.bar.at + (drag.side === 'to' ? drag.bar.length : 0) + way / this.scale
+      const enabled = !event.altKey && (document.getElementById('snap') as HTMLInputElement).checked
+      on.pull(drag.bar, drag.side, this.snap(drag, time, enabled))
     }
     place.onpointerup = event => {
       if (this.drag?.pointer !== event.pointerId) return
@@ -75,6 +80,7 @@ export class Lane<Bar extends Span> {
 
   /** `scale` are the pixels for each second. */
   show(bars: readonly Bar[], scale = this.scale): void {
+    const previous = scale === this.scale ? this.bars : []
     this.bars = bars
     this.scale = scale
     const rows = bars.reduce((most, { row }) => Math.max(most, row + 1), 0)
@@ -88,27 +94,42 @@ export class Lane<Bar extends Span> {
     for (const [i, bar] of bars.entries()) {
       const box = this.boxes.get(bar.key) ?? this.makeBox(bar.key)
       if (this.place.children[i] !== box) this.place.insertBefore(box, this.place.children[i] ?? null)
+      const old = previous[i]
+      const info = this.on.info(bar)
+      // Editing a cue preserves the other cues, even though their bars are rebuilt.
+      if (old?.key === bar.key && old.at === bar.at && old.length === bar.length &&
+          old.row === bar.row && old.locked === bar.locked && this.on.info(old) === info) continue
       box.style.insetInlineStart = `${bar.at * scale}px`
       box.style.inlineSize = `${bar.length * scale}px`
       box.style.setProperty('--row', String(bar.row))
-      const info = this.on.info(bar)
       box.classList.toggle('track', !!info.isTrack)
       box.firstElementChild!.textContent = info.text
+      box.setAttribute('aria-disabled', String(!!bar.locked))
       box.title = this.on.labelOf(bar)
       box.setAttribute('aria-label', box.title)
     }
-    this.mark(this.current)
+    this.refreshMark()
   }
 
   /** Tab reaches one bar. Up and down reach the others. */
   mark(id: number | null): void {
+    if (this.current === id) return
     this.current = id
+    this.refreshMark()
+  }
+
+  private refreshMark(): void {
+    const id = this.current
     const reached = this.bars.find(bar => this.on.info(bar).id === id) ?? this.bars[0]
     for (const bar of this.bars) {
       const box = this.boxes.get(bar.key)!
-      box.tabIndex = bar === reached ? 0 : -1
-      if (this.on.info(bar).id === id) box.setAttribute('aria-current', 'true')
-      else box.removeAttribute('aria-current')
+      const stop = bar === reached ? 0 : -1
+      if (box.tabIndex !== stop) box.tabIndex = stop
+      const active = this.on.info(bar).id === id
+      if (active !== box.hasAttribute('aria-current')) {
+        if (active) box.setAttribute('aria-current', 'true')
+        else box.removeAttribute('aria-current')
+      }
     }
   }
 
@@ -120,6 +141,7 @@ export class Lane<Bar extends Span> {
   private makeBox(key: string): HTMLElement {
     const box = document.createElement('div')
     box.setAttribute('role', 'button')
+    box.tabIndex = -1
     box.dataset['key'] = key
     const ends = (['from', 'to'] as const).map(side => Object.assign(document.createElement('i'), { className: side }))
     for (const end of ends) end.dataset['side'] = end.className
@@ -134,6 +156,7 @@ export class Lane<Bar extends Span> {
   }
 
   private press(event: KeyboardEvent): void {
+    if (event.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') return this.letGo(false)
     const bar = this.barOf(event)
     if (!bar || event.metaKey || event.ctrlKey) return
@@ -164,11 +187,40 @@ export class Lane<Bar extends Span> {
     if (!act) return
     event.preventDefault()
     event.stopPropagation()
-    act()
+    if (event.repeat && (act === erase || event.key === 'Enter')) return
+    if (!bar.locked || event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Enter') act()
+  }
+
+  private snap({ bar, side }: Drag<Bar>, time: number, enabled: boolean): number {
+    let best = 7 / this.scale
+    let result = time
+    let guide: number | undefined
+    const check = (target: number) => {
+      for (const edge of side ? [time] : [time, time + bar.length]) {
+        const delta = target - edge
+        if (Math.abs(delta) >= best) continue
+        best = Math.abs(delta)
+        guide = target
+        result = time + delta
+      }
+    }
+    if (enabled) {
+      check(this.on.needle())
+      check(0)
+      for (const other of this.bars) if (other.key !== bar.key) {
+        check(other.at)
+        check(other.at + other.length)
+      }
+    }
+    this.place.classList.toggle('snapping', guide !== undefined)
+    this.place.style.setProperty('--snap', guide === undefined ? '' : guide * this.scale + 'px')
+    return result
   }
 
   private letGo(isDone: boolean): void {
     const { drag } = this
+    this.place.classList.remove('snapping')
+    this.place.style.removeProperty('--snap')
     this.drag = null
     if (drag?.isMoving) this.on.letGo(isDone)
   }

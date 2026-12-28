@@ -1,6 +1,6 @@
 // Builds the page in English and Korean: node web/build.mjs [folder]
 import { build } from 'esbuild'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { generate } from './output.mjs'
 import { notices } from './notices.mjs'
 import { texts } from './text.ts'
@@ -36,4 +36,6 @@ await generate(process.argv[2] ?? 'site', 'editor', async FOLDER => {
   }
   for (const name of ['style.css', 'icon.svg', 'example.mp4']) copyFileSync(here(name), `${FOLDER}/${name}`)
   notices(FOLDER, hasSync ? sync : undefined)
+  appendFileSync(FOLDER+'/THIRD-PARTY.txt','\nThree.js\n'+readFileSync('node_modules/three/LICENSE','utf8'))
+  appendFileSync(FOLDER+'/THIRD-PARTY.txt','\nfflate\n'+readFileSync('node_modules/fflate/LICENSE','utf8'))
 })

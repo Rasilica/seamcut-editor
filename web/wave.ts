@@ -3,9 +3,9 @@ import { partOf, placeAt, startOf, type Edit, type Piece, type Plan } from 'seam
 import { note, type Loudness } from './film.ts'
 
 const PIXELS_PER_SECOND = 60
-const INK = '#000'
-const FAINT = '#8d8d8d'
-const MARK = '#c8102e'
+const INK = '#a1ded6'
+const FAINT = '#75818a'
+const MARK = '#ff5968'
 const MARGIN = 16
 
 /** The sound close up around one moment, with the cuts. It can be dragged to go to another moment. */

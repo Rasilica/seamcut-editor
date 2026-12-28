@@ -1,46 +1,48 @@
-import { active, changed, checked, isPlain, original, trackOf, type View } from 'seamcut/editor'
-import { sourceTime } from './timing.ts'
+import { active, changed, checked, isPlain, original, trackOf } from 'seamcut/editor'
+import { sourceTime, whereIs } from './timing.ts'
 import type { Inset } from 'seamcut-compose'
 import { Regions } from './regions.ts'
 import { Insets } from './insets.ts'
+import { exportResult, inspectClip, showAutosave, ripple, saving, startExport, status, tell } from './studio.ts'
 import { Framing } from './frame.ts'
 import { BackgroundPanel, type Layer } from './background.ts'
+import { splitFilm } from './board.ts'
+import { bindAI } from './ai.ts'
 import { assist } from './assist.ts'
 import { CannotCut, canEncode } from 'seamcut'
 import {
   add, alter, clock, cutAt, finishedTime, keptOf, lengthOf, List, move, nextKept, partOf, placeAt, planOf,
   put, redo, startOf, startWith, toggle, trim, undo, type Edit, type Piece, type Plan, type Side,
 } from 'seamcut-timeline'
-import { ask, chooseFiles, onDrop, type Chosen } from './files.ts'
+import { ask, onChoose, onDrop, type Chosen } from './files.ts'
 import type { Picture } from './film.ts'
 import { projects, offerToGoOn, onLeave } from './projects.ts'
 import { fits } from './project.ts'
-import { keep, restore, snapshot, type Kept } from './keep.ts'
+import { keep, restore, snapshot, type Kept, type Work } from './keep.ts'
 import { Tracks, measureTracks } from './tracks.ts'
 import { Lane } from './lane.ts'
 import { foresee, UNKNOWN, whileCurrent } from './outcome.ts'
 import { Overlay } from './overlay.ts'
-import { chooseTarget, save, SaveFailed, tidy } from './save.ts'
+import { prepareExport, save, SaveFailed, tidy } from './save.ts'
 import { Stage } from './stage.ts'
 import { Strip } from './strip.ts'
-import { isSubtitleFile, readSubtitles, videoFor } from './subtitles.ts'
+import { readSubtitles, subtitleSource } from './subtitles.ts'
 import { texts, type Failure } from './text.ts'
 import { Tune } from './tune.ts'
 import { closeVideos, openVideo, type Video } from './video.ts'
 import { Wave } from './wave.ts'
 import { barsOf, erase, eraseFile, layersAt, moveWords, restyle, reword, stretchWords, withWords, wordsAt, wordsIn, write, writeFile, type AllWords, type Bar, type Words } from './words.ts'
-import { shortcuts } from './keys.ts'
+import { cutCommands, shortcuts, type CutResult } from './keys.ts'
 import { timeTools } from './time-tools.ts'
+import { bindJump } from './jump.ts'
+import { bindRange } from './range.ts'
+import { navigation } from './seek.ts'
 import { Write } from './write.ts'
-
 const EXAMPLE = { url: new URL('example.mp4', import.meta.url), name: 'tears-of-steel.mp4', cuts: [14.375, 5.5], start: 3 }
 const DIGITS = 2
-/** Within one picture. */
-const SAME = 0.0005
+const SAME = 0.0005 // Within one picture.
 const ZOOM_STEP = 0.5
-/** How long a new title is there, in seconds. */
-const TITLE_LENGTH = 3
-
+const TITLE_LENGTH = 3 // Seconds.
 const { lang } = document.documentElement
 const text = lang === 'ko' ? texts.ko : texts.en
 const element = <E extends HTMLElement>(id: string): E => document.getElementById(id) as E
@@ -48,26 +50,15 @@ const button = (id: string): HTMLButtonElement => element<HTMLButtonElement>(id)
 const [playButton, saveButton, takeButton, writeButton] = [button('play'), button('save'), button('take'), button('write')]
 const [undoButton, redoButton] = [button('undo'), button('redo')]
 const moveButtons = { '-1': button('earlier'), 1: button('later') }
-const [status, saving] = [element('status'), element('saving')]
+const stopButton = button('stop')
 const position = element<HTMLInputElement>('position')
-const progress = element<HTMLProgressElement>('progress')
 const fileInput = element<HTMLInputElement>('file')
-
-interface Work {
-  readonly edit: Edit
-  readonly words: AllWords
-  readonly insets: readonly Inset[]
-  readonly background: readonly Layer[]
-  readonly view: View
-}
-
-const redraw = (work: Work) => changed(work.view) || work.insets.length > 0
+const redraw = (work: Work) => changed(work.view) || work.insets.some(layer => !layer.off)
 let videos: readonly Video[] = []
 let work = startWith<Work>({ edit: [], words: [], background: [], insets: [], view: original })
 let plan: Plan = []
-let savedWork: Work | null = null
-/** What was done the last time, or what is remembered by now. */
-let kept: Work | null = null
+// Undo can revisit the same Work object while a different version is being committed.
+let uncommitted: Promise<void> | undefined
 /** Shown while an end is dragged. */
 let trial: { edit: Edit; now: number } | null = null
 /** Shown while words are dragged. */
@@ -75,7 +66,7 @@ let pulled: AllWords | null = null
 /** Where words are at the same time, these are changed. */
 let chosen: number | null = null
 /** The picture that is shown while nothing is played. */
-let seen = { source: 0, time: 0 }
+let seen: { source: number; time: number; at?: number | undefined } = { source: 0, time: 0 }
 let picture: Picture = { timestamp: 0, duration: 0 }
 /** When the picture is shown, counted from the beginning of the first piece. */
 let now = 0
@@ -83,13 +74,10 @@ let now = 0
 let outcome = Promise.resolve(UNKNOWN)
 let known = UNKNOWN
 let targetName: string | null = null
-
-const edit = (): Edit => work.now.edit
-const words = (): AllWords => work.now.words
+const edit = (): Edit => work.now.edit, words = (): AllWords => work.now.words
 const here = (): number => placeAt(edit(), now).index
 const videoOf = ({ source }: { source: number }): Video => videos[source]!
 const isWorking = (): boolean => document.body.classList.contains('working')
-const tell = (message: string): void => { status.textContent = message }
 const describe = (error: unknown): void => tell(explain(error))
 
 function explain(error: unknown): string {
@@ -148,9 +136,9 @@ function adjust(settings: Partial<Work>, key?: string): void {
   settle(now)
 }
 const framing = new Framing((view, key) => adjust({ view: checked(view) }, key))
-const controls = { tell, text: text.page, pause: () => stage.pause(), time: () => finishedTime(edit(), plan, now) / work.now.view.speed }
+const controls = { tell, text: text.page, current: () => work.now, pause: () => stage.pause(), time: () => finishedTime(edit(), plan, now) / work.now.view.speed }
 timeTools({
-  ...controls, current: () => work.now, time: () => now, videos: () => videos, refresh,
+  ...controls, time: () => now, videos: () => videos, refresh,
   apply: (video, { edit, words, index }) => {
     videos = [...videos, video]
     work = put(work, { ...work.now, edit, words })
@@ -189,7 +177,7 @@ const insets = new Insets({ ...controls, seek: t => goTo(sourceTime(edit(), plan
 const tune = new Tune(text.tune, { alter: alterHere })
 const tracks = new Tracks({ ...controls, change: adjust, seek: time => void goTo(time) })
 const lane = new Lane<Bar>(element('lane'), {
-  info: bar => bar.words,
+  needle: () => now, info: bar => bar.words,
   labelOf: ({ words, at, length }) => text.words.bar(words.text, clock(at, DIGITS), clock(at + length, DIGITS)),
   choose: goToWords,
   pull: (bar, side, time) => {
@@ -208,7 +196,13 @@ const lane = new Lane<Bar>(element('lane'), {
     placeWords(moveWords(edit(), words(), bar, bar.at + by * (isFar ? 1 : videoOf(bar.words).pictureLength)), `${chosen} at`)
   },
   erase: bar => eraseWords(erase(words(), bar.words.id)),
-  write: () => writing.focus(),
+  write: async bar => {
+    const target = document.activeElement
+    if (stage.isPlaying || wordsHere()?.id !== bar.words.id) await goToWords(bar, bar.at)
+    if (target !== document.activeElement || stage.isPlaying || wordsHere()?.id !== bar.words.id) return
+    chosen = bar.words.id
+    writing.focus()
+  },
 })
 const writing = new Write({
   reword: change => changeHere(({ id }) => reword(words(), id, change), 'text'),
@@ -248,7 +242,7 @@ function closeProject(): void {
   outcome = Promise.resolve(UNKNOWN)
   known = UNKNOWN
   videos = []
-  wish = null
+  cancelSeeks()
 }
 
 function begin(opened: readonly Video[], edit: Edit, words: AllWords = [], background: readonly Layer[] = [], view = original, insets: readonly Inset[] = []): void {
@@ -256,31 +250,39 @@ function begin(opened: readonly Video[], edit: Edit, words: AllWords = [], backg
   videos = opened
   now = 0
   work = startWith({ edit, words, background, view, insets })
-  savedWork = null
-  element('autosave-failed').hidden = true
+  uncommitted = undefined
+  showAutosave()
   chosen = null
   trial = null
+  const first = edit[0]
+  seen = { source: first?.source ?? 0, time: first?.from ?? 0, at: first?.isRemoved ? undefined : 0 }
   showEdit()
+  showWords()
   void goTo(0)
 }
 
 const append = (to: Edit, opened: readonly Video[], from: number): Edit =>
   opened.reduce((all, { length }, i) => add(all, from + i, length), to)
 
-async function openChosen(chosen: readonly Chosen[]): Promise<void> {
+async function addChosen(chosen: readonly Chosen[], mode: 'add' | 'replace' | 'studio' = 'add'): Promise<void> {
+  const old = videos, active = isWorking(), before = work.now
   const opened = await openAll(chosen)
-  if (!opened.length) return
-  document.body.classList.add('working')
-  begin(opened, append([], opened, 0))
-}
-
-async function addChosen(chosen: readonly Chosen[]): Promise<void> {
-  const old = videos
-  const opened = await openAll(chosen)
-  if (!opened.length || videos !== old) return closeVideos(opened)
+  const conflict = (!active || mode === 'replace') && (!saving.hidden || active && work.now !== before)
+  if (!opened.length || conflict || (active && videos !== old) || active !== isWorking()) {
+    if (opened.length && conflict) tell(text.page.keptEdit!)
+    closeVideos(opened)
+    if (mode === 'studio') throw Error('Cannot import Studio movie')
+    return
+  }
+  const next = active && mode !== 'replace' ? append(edit(), opened, old.length) : append([], opened, 0)
+  const result = mode === 'studio' ? splitFilm(next) : next
+  if (!active || mode === 'replace') {
+    if (!mayReplace()) return closeVideos(opened)
+    document.body.classList.add('working')
+    return begin(opened, result)
+  }
   videos = [...videos, ...opened]
-  const end = lengthOf(edit())
-  change(append(edit(), opened, old.length), end)
+  change(result, lengthOf(edit()))
   if (!status.textContent) tell(text.added(opened.length))
 }
 
@@ -291,15 +293,17 @@ async function goOn(last: Kept, trigger = button('go-on')): Promise<boolean> {
   const found = await restore(last, (names, retry) => {
     tell(text.chooseAgain([...new Set(names)]))
     if (retry) trigger.onclick = () => void goOn(retry, trigger).catch(describe)
-  }, names => tell(text.notThese(names)))
+  }, (names, ambiguous) => tell(ambiguous ? text.page.ambiguousSource! : text.notThese(names)))
   if (!found) return false
-  await measureTracks(found)
+  const tooShort = await measureTracks(found)
+  if (tooShort !== undefined) return tell(text.trackTooShort(tooShort)), false
   const opened = await openAll(found.chosen)
   if (!fits(last, opened) || !saving.hidden || (activeEdit || isWorking()) && work.now !== before) {
     closeVideos(opened)
     if (opened.length === last.files.length) tell(text.page.invalidProject!)
     return false
   }
+  if (!mayReplace()) return closeVideos(opened), false
   document.body.classList.add('working')
   begin(opened, last.edit, last.words, found.layers, checked(last.view ?? original), found.insets)
   return true
@@ -307,11 +311,14 @@ async function goOn(last: Kept, trigger = button('go-on')): Promise<boolean> {
 
 function remember(): void {
   if (!isWorking()) return
-  const next = work.now
-  const notice = element('autosave-failed')
-  keep(snapshot(next, videos)).then(() => {
-    if (work.now === next) { kept = next; notice.hidden = true }
-  }, () => { if (work.now === next) notice.hidden = false })
+  element('save-state').textContent = text.page.keeping!
+  const request = keep(snapshot(work.now, videos))
+  uncommitted = request
+  request.then(() => {
+    if (uncommitted !== request) return
+    uncommitted = undefined
+    showAutosave(text.page.kept!)
+  }, () => { if (uncommitted === request) showAutosave(text.page.keepFailed!, true) })
 }
 
 interface Wish {
@@ -321,40 +328,36 @@ interface Wish {
   /** The piece in which the picture is, unless it is only looked at. */
   readonly id: number | null
 }
-let wish: Wish | null = null
-let looking: Promise<void> | null = null
+const { look, relative, ready, afterCommands, cancel: cancelSeeks } = navigation<Wish>(locate, describe)
 
-function goTo(time: number): Promise<void> {
+function targetAt(time: number): Wish | undefined {
   const { index, time: inVideo } = placeAt(edit(), Math.max(0, time))
   const piece = edit()[index]
   // The picture that begins at the end of a piece is not in it any more.
-  return piece ? look({ video: videoOf(piece), time: Math.max(piece.from, Math.min(piece.to - 2 * SAME, inVideo)), id: piece.id }) : Promise.resolve()
+  if (piece) return { video: videoOf(piece), time: Math.max(piece.from, Math.min(piece.to - 2 * SAME, inVideo)), id: piece.id }
 }
 
-/** While one picture is being shown, only the last wish is remembered. */
-function look(next: Wish): Promise<void> {
-  wish = next
-  return looking ??= showWanted().catch(describe).finally(() => { looking = null })
+function goTo(time: number): Promise<void> {
+  const target = targetAt(time)
+  return target ? look(target) : Promise.resolve()
 }
 
-async function showWanted(): Promise<void> {
-  while (wish) {
-    const { video, time, id } = wish
-    wish = null
-    if (!videos.includes(video)) continue
-    const found = await whileCurrent(video.single.at(time), () => videos.includes(video))
-    if (!found || stage.isPlaying || !videos.includes(video)) continue
-    if (id !== null) {
-      const index = edit().findIndex(piece => piece.id === id)
-      if (index < 0) continue
-      picture = found
-      now = startOf(edit(), index) + Math.max(0, found.timestamp - edit()[index]!.from)
-      showTime()
-    }
+async function locate({ video, time, id }: Wish, current: () => boolean) {
+  if (!videos.includes(video)) return
+  const found = await whileCurrent(video.single.at(time), () => current() && videos.includes(video))
+  if (!found || stage.isPlaying || !current() || !videos.includes(video)) return
+  if (id !== null) {
+    const index = edit().findIndex(piece => piece.id === id)
+    if (index < 0) return
+    picture = found
+    now = startOf(edit(), index) + Math.max(0, found.timestamp - edit()[index]!.from)
+    showTime()
+  }
+  return async () => {
     // The middle of a picture, as browsers do not agree on which one is shown at the border of two.
-    await stage.show(video.file, found.timestamp + found.duration / 2)
-    if (!videos.includes(video)) continue
-    seen = { source: videos.indexOf(video), time: found.timestamp }
+    const at = await stage.show(video.file, found.timestamp + found.duration / 2, { id, timestamp: found.timestamp })
+    if (stage.isPlaying || !videos.includes(video)) return
+    seen = { source: videos.indexOf(video), time: found.timestamp, at }
     regions.follow(controls.time())
     insets.follow(controls.time())
     showWords()
@@ -362,12 +365,14 @@ async function showWanted(): Promise<void> {
 }
 
 function showWords(): void {
-  if (!stage.isPlaying) overlay.show([{ captions: wordsAt(words(), seen.source, seen.time), level: 1 }])
+  if (!stage.isPlaying) overlay.show(seen.at === undefined
+    ? [{ captions: wordsAt(words(), seen.source, seen.time), level: 1 }]
+    : layersAt(plan, words(), seen.at))
 }
 
 function step(by: -1 | 1): void {
   stage.pause()
-  void goTo(by < 0 ? now - 2 * SAME : Math.min(lengthOf(edit()) - SAME, now + picture.duration))
+  void relative(() => targetAt(by < 0 ? now - 2 * SAME : now + picture.duration))
 }
 
 function playOrPause(): void {
@@ -379,36 +384,26 @@ function playOrPause(): void {
   const next = nextKept(all, index)
   const isAtEnd = next === null || (next === index && nextKept(all, index + 1) === null && time + picture.duration * 1.5 >= all[index]!.to)
   if (isAtEnd) stage.play(first, all[first]!.from)
-  else stage.play(next, next === index ? time : all[next]!.from)
+  else if (next === index) stage.play(index, time, picture.duration)
+  else stage.play(next, all[next]!.from)
 }
 
 function showTime(): void {
   element('clock').textContent = clock(now, DIGITS)
   strip.showTime(now)
   tracks.follow()
-  list.mark(here())
-  showTools()
+  const changedClip = list.mark(here())
+  if (changedClip || !stage.isPlaying) showTools()
   drawWave()
 }
 
-/**
- * Makes a change, and goes to `time` if given. Otherwise the same picture stays, also when it is at
- * another time now. Changes with the same key are undone together.
- */
+/** Keep the same picture unless given a time. Changes with the same key undo together. */
 function change(next: Edit, time?: number, key: string | null = null): void {
   if (next === edit()) return
   const place = placeAt(edit(), now)
   const old = edit()[place.index]
   work = put(work, { ...work.now, edit: next }, key)
-  settle(time ?? (old ? whereIs(next, old.id, old.source, place.time) : 0))
-}
-
-/** When a picture is shown after a change. */
-function whereIs(next: Edit, id: number, source: number, time: number): number {
-  const isIn = next.map(piece => piece.source === source && piece.from <= time + SAME && time < piece.to - SAME)
-  const same = next.findIndex((piece, i) => isIn[i] && piece.id === id)
-  const index = same < 0 ? isIn.indexOf(true) : same
-  return index < 0 ? Math.min(now, lengthOf(next)) : startOf(next, index) + time - next[index]!.from
+  settle(time ?? (old ? whereIs(next, old.id, old.source, place.time, now) : 0))
 }
 
 function settle(time: number): void {
@@ -426,7 +421,7 @@ function travel(way: typeof undo): void {
   const place = placeAt(edit(), now)
   const { id, source } = edit()[place.index]!
   work = next
-  settle(whereIs(edit(), id, source, place.time))
+  settle(whereIs(edit(), id, source, place.time, now))
 }
 
 /** Whether new pictures can be made for a video, so that it can be cut anywhere. */
@@ -443,7 +438,12 @@ async function placeToCut(video: Video, time: number): Promise<number> {
   return (await isFreeToCut(video)) ? timestamp : trackOf(video.source).startNear(timestamp)
 }
 
-async function cutHere(): Promise<void> {
+const cuts = cutCommands(cutHere, describe, () => [edit(), now])
+const requestCut = () => { tell(''); ready(cuts.requestCut) }
+const afterCut = (command: () => void) => () => ready(cuts.afterCut(command))
+const afterEdit = (command: () => void, scope: 'history' | 'save' = 'history') => () => afterCommands(cuts.afterCut(command, scope))
+const takeOut = afterCut(toggleHere), goBack = afterEdit(() => travel(undo)), goForward = afterEdit(() => travel(redo))
+async function cutHere(): Promise<CutResult | void> {
   const { index, time } = placeAt(edit(), now)
   const piece = edit()[index]
   const before = now
@@ -454,13 +454,14 @@ async function cutHere(): Promise<void> {
   const current = edit().findIndex(({ id }) => id === piece.id)
   if (!videos.includes(video) || current < 0) return
   const next = cutAt(edit(), current, at)
-  if (next === edit()) return tell(text.noPlace)
+  if (next === edit()) return tell(text.noPlace), 'unchanged'
   const isStillThere = Math.abs(now - before) < video.pictureLength
   change(next, isStillThere ? startOf(next, current + 1) : undefined)
   tell(text.cut(clock(at, DIGITS), next.length))
+  return isStillThere && here() === current + 1 ? 'here' : 'moved'
 }
 
-function takeOut(): void {
+function toggleHere(): void {
   const index = here()
   change(toggle(edit(), index))
   tell(text.taken(!!edit()[index]?.isRemoved))
@@ -547,10 +548,10 @@ function changeHere(change: (words: Words) => AllWords, key?: string): void {
 }
 
 /** Goes to the first picture with these words, or to a later one. */
-function goToWords({ words, at, length }: Bar, time: number): void {
+function goToWords({ words, at, length }: Bar, time: number): Promise<void> {
   chosen = words.id
   stage.pause()
-  void goTo(Math.min(at + length - 2 * SAME, Math.max(time, at + videoOf(words).pictureLength - 2 * SAME)))
+  return goTo(Math.min(at + length - 2 * SAME, Math.max(time, at + videoOf(words).pictureLength - 2 * SAME)))
 }
 
 /** Changes when words are there, and goes with them. */
@@ -570,11 +571,11 @@ async function writeHere(): Promise<void> {
   stage.pause()
   const piece = edit()[here()]
   if (!piece || piece.isRemoved) return
-  const video = videoOf(piece)
+  const before = work.now, video = videoOf(piece)
   const { timestamp } = await video.single.at(placeAt(edit(), now).time)
-  if (!videos.includes(video)) return
-  const from = Math.max(piece.from, timestamp)
   const isTrack = !(await outcome).canDraw
+  if (before !== work.now || !videos.includes(video)) return tell(text.page.timelineChanged!)
+  const from = Math.max(piece.from, timestamp)
   const next = write(words(), { source: piece.source, from, to: Math.min(video.length, from + TITLE_LENGTH), text: text.words.first, size: 'medium', isTrack })
   chosen = next.at(-1)!.id
   // What is written then is undone together with it.
@@ -583,28 +584,30 @@ async function writeHere(): Promise<void> {
   tell(isTrack ? text.words.track : text.words.added)
 }
 
-/** Puts the subtitles of files over the videos with the same names, or else over the one at the needle. */
-async function addSubtitles(files: readonly File[]): Promise<void> {
+async function addSubtitles(files: readonly File[], incoming: readonly File[] = []): Promise<void> {
+  const opened = videos.map(video => video.file)
+  const notices = incoming.some(file => !opened.includes(file)) ? [status.textContent] : []
   for (const file of files) {
-    const named = videoFor(file.name, videos.map(({ file }) => file.name))
-    const source = named < 0 ? edit()[here()]?.source : named
-    const video = source === undefined ? undefined : videos[source]
-    if (!video) return
-    const found = (await readSubtitles(file, lang)).filter(({ from }) => from < video.length)
-    const isTrack = !(await outcome).canDraw
-    if (!videos.includes(video)) return
-    if (!found.length) {
-      tell(text.words.none(file.name))
+    const source = subtitleSource(file.name, opened, edit()[here()]?.source, incoming)
+    const video = videos[source]
+    if (!video) {
+      notices.push(text.words.unmatched(file.name))
       continue
     }
-    placeWords(writeFile(words(), source!, found, isTrack))
-    tell(text.words.read(found.length, video.file.name))
+    const before = work.now
+    const found = (await readSubtitles(file, lang)).filter(({ from }) => from < video.length)
+    const isTrack = !(await outcome).canDraw
+    if (before !== work.now || !videos.includes(video)) return tell(text.page.timelineChanged!)
+    if (found.length) placeWords(writeFile(words(), source, found, isTrack))
+    notices.push(found.length ? text.words.read(found.length, video.file.name) : text.words.none(file.name))
   }
+  if (notices.length) tell(notices.join(' '))
 }
 
 function showEdit(): void {
   const pieces = edit()
   plan = planOf(pieces)
+  syncRange()
   strip.show(pieces, now)
   list.show(pieces, here())
   const isTaken = pieces.some(piece => piece.isRemoved)
@@ -623,7 +626,7 @@ function showEdit(): void {
   insets.show(work.now.insets, end)
   element('view-note').hidden = !redraw(work.now)
   framing.show(work.now.view, videos.find(v => v.source === known.target) ?? videos[0]!)
-  const isWhole = !redraw(work.now) && !active(work.now.view.audio) && !videos[first?.source ?? 0]?.origin && !work.now.background.length && parts.length === 1 && isPlain(first!) && first!.from === 0 && first!.to === videoOf(first!).length
+  const isWhole = !redraw(work.now) && !active(work.now.view.audio) && !videos[first?.source ?? 0]?.origin && !work.now.background.some(layer => !layer.off) && parts.length === 1 && isPlain(first!) && first!.from === 0 && first!.to === videoOf(first!).length
   saveButton.disabled = isWhole || !last || !saving.hidden
   saveButton.textContent = text.save(clock(end))
   showTools()
@@ -636,6 +639,7 @@ function showTools(): void {
   const index = here()
   const piece = edit()[index]
   takeButton.textContent = piece?.isRemoved ? text.putBack : text.takeOut
+  inspectClip(index, piece && videoOf(piece).file.name, text.page.clipLabel!)
   if (piece) showEffects(piece)
   writeButton.disabled = !piece || piece.isRemoved
   // While it plays, the fields would change all the time.
@@ -665,7 +669,7 @@ async function showOutcome(of: typeof outcome): Promise<void> {
   bound.hidden = isFree
   const like = videos.find(({ source }) => source === target)
   framing.show(work.now.view, like ?? videos[0]!)
-  button('add-inset').disabled = !canDraw || !plan.length
+  insets.allow(canDraw && plan.length > 0)
   if (!canDraw && redraw(work.now)) saveButton.disabled = true
   targetName = like?.file.name ?? null
   converted.hidden = !others.length && !problem
@@ -678,67 +682,64 @@ async function showOutcome(of: typeof outcome): Promise<void> {
 async function saveVideo(): Promise<void> {
   const parts = withWords(keptOf(edit()), words())
   if (!parts.length) return
-  const saved = work.now
-  const name = videoOf(parts[0]!).file.name
+  const saved = work.now, sources = videos
+  const name = sources[parts[0]!.source]!.file.name
   stage.pause()
   try {
-    const to = await chooseTarget(name, redraw(saved) ? 'output.mp4' : targetName ?? name)
-    if (!to) return
-    tell('')
-    progress.value = 0
-    progress.labels[0]!.textContent = text.saving
-    saving.hidden = false
-    showEdit()
-    const { isFree, converted } = await outcome
-    const prepared = parts.some(part => videoOf(part).origin)
-    const clips = parts.map(({ ids, source, ...part }) => ({ ...part, file: videos[source]!.file }))
+    const progress = startExport(text.saving, saveButton, stopButton)
+    const target = await prepareExport(name, redraw(saved) ? 'output.mp4' : targetName ?? name,
+      outcome, stopButton, [...sources, ...saved.insets, ...saved.background])
+    if (target === 'source') return exportResult(text.page.sourceTarget!)
+    if (!target) return exportResult(target === null ? text.stopped : '')
+    const { isFree, converted, to } = target
+    const prepared = parts.some(part => sources[part.source]!.origin)
+    const clips = parts.map(({ ids, source, ...part }) => ({ ...part, file: sources[source]!.file }))
     const isDrawn = parts.some(({ blend, fadeIn, fadeOut, captions }) => blend || fadeIn || fadeOut || captions?.length)
-    const { done, stop } = save({ clips, insets: saved.insets, view: saved.view, background: saved.background, only: isFree ? undefined : 'copy', to }, part => { progress.value = part })
-    button('stop').onclick = stop
+    const { done, stop } = save({ clips, insets: saved.insets.filter(layer => !layer.off), view: saved.view, background: saved.background.filter(layer => !layer.off), only: isFree ? undefined : 'copy', to }, part => { progress.value = part })
+    stopButton.onclick = stop
     const result = await done
-    if (result) savedWork = saved
-    tell(!result ? text.stopped : prepared ? text.page.preparedSaved! :
+    exportResult(!result ? text.stopped : prepared ? text.page.preparedSaved! :
       text.saved(result.copied, result.encoded, redraw(saved) || converted.length > 0 || isDrawn))
   } catch (error) {
-    describe(error)
+    exportResult(explain(error))
   } finally {
+    const returnFocus = document.activeElement === stopButton
     saving.hidden = true
     showEdit()
-    button('stop').onclick = null
+    stopButton.onclick = null
+    if (returnFocus) saveButton.focus({ preventScroll: true })
   }
 }
 
-const isUnsaved = (): boolean => !saving.hidden || (isWorking() && work.past.length > 0 && work.now !== savedWork && kept !== work.now)
-
-/** Lets a person choose files and says what goes wrong. */
-const choose = (use: (chosen: Chosen[]) => Promise<void>) => () =>
-  void chooseFiles(fileInput).then(chosen => (chosen.length ? use(chosen) : undefined)).catch(describe)
+const needsAutosave = () => isWorking() && !!uncommitted && (work.past.length > 0 || work.future.length > 0)
+const mayReplace = () => !needsAutosave() || window.confirm(text.page.replaceUnsaved!)
+const currentProject = () => isWorking() ? work.now : null
+const choose = onChoose(fileInput, currentProject, () => tell(text.page.keptEdit!), describe)
 projects({
-  ...controls, snapshot: () => snapshot(work.now, videos),
+  ...controls, afterEdit: command => afterEdit(command, 'save'), snapshot: () => snapshot(work.now, videos),
   load: async project => {
     if (!await goOn(project)) return false
     remember()
     return true
   },
 })
-for (const open of document.querySelectorAll<HTMLButtonElement>('.open')) open.onclick = choose(openChosen)
-button('add').onclick = choose(chosen => (isWorking() ? addChosen(chosen) : openChosen(chosen)))
+for (const open of document.querySelectorAll<HTMLButtonElement>('.open')) open.onclick = choose(chosen => addChosen(chosen, 'replace'))
+button('add').onclick = choose(addChosen)
+bindAI({ insertFilm: file => addChosen([{ file }], 'studio'), here, videoOf, canCut: isFreeToCut, current: () => work.now, pause: () => stage.pause(),
+  apply: (edit, source, cues, portrait, at) => {
+    work = put(work, { ...work.now, edit, words: cues.length ? writeFile(words(), source, cues, !known.canDraw) : words(),
+      view: portrait ? checked({ ...work.now.view, ratio: 'portrait' }) : work.now.view })
+    settle(at)
+  },
+})
 assist(button('quiet'), button('sync'), element('sync-file'), {
   edit, here, videoOf, change, tell, canCut: isFreeToCut, pause: () => stage.pause(),
   add: (source, found) => placeWords(writeFile(words(), source, found, !known.canDraw)),
 })
 button('subtitles').onclick = () => void ask(element<HTMLInputElement>('subtitle-file')).then(addSubtitles).catch(describe)
-onDrop(takeDropped, describe)
-async function takeDropped(dropped: readonly Chosen[]): Promise<void> {
-  const found = dropped.filter(({ file }) => !isSubtitleFile(file))
-  if (found.length) await (isWorking() ? addChosen : openChosen)(found)
-  await addSubtitles(dropped.map(({ file }) => file).filter(isSubtitleFile))
-}
+onDrop({ current: currentProject, add: addChosen, captions: addSubtitles, describe, stale: () => tell(text.page.timelineChanged!) })
 
-onLeave(isUnsaved, refresh, () => {
-  strip.show([], 0)
-  closeProject()
-})
+onLeave(() => !saving.hidden || needsAutosave(), refresh, () => { strip.show([], 0); closeProject() })
 
 element('screen').onclick = playButton.onclick = playOrPause
 const sound = button('preview-sound')
@@ -752,33 +753,34 @@ sound.onclick = () => {
 }
 button('back').onclick = () => step(-1)
 button('forward').onclick = () => step(1)
-button('cut').onclick = () => void cutHere().catch(describe)
-undoButton.onclick = () => travel(undo)
-redoButton.onclick = () => travel(redo)
+button('cut').onclick = requestCut
+undoButton.onclick = goBack
+redoButton.onclick = goForward
 writeButton.onclick = () => void writeHere().catch(describe)
-saveButton.onclick = () => void saveVideo()
+saveButton.onclick = afterEdit(() => { if (!saveButton.disabled) void saveVideo() }, 'save')
 takeButton.onclick = takeOut
+button('ripple').onclick = afterCut(() => ripple(edit(), here(), change, controls.pause))
 for (const by of [-1, 1] as const) moveButtons[by].onclick = () => {
   const { activeElement } = document
   movePiece(here(), here() + by)
   // A button that can do nothing more loses the focus.
   if (activeElement === moveButtons[by] && moveButtons[by].disabled) moveButtons[by === 1 ? -1 : 1].focus()
 }
-position.oninput = () => {
-  stage.pause()
-  void goTo(Number(position.value))
-}
+position.oninput = () => { stage.pause(); void goTo(Number(position.value)) }
+const syncRange = bindRange({ ...controls, edit, ready, now: () => now, videoOf, placeToCut, change, describe })
+bindJump({ ...controls, plan: () => plan, now: () => now, seek: goTo })
 
 button('fit').onclick = () => strip.fit()
 shortcuts({
-  pause: () => stage.pause(), jump: by => { stage.pause(); void goTo(Math.max(0, Math.min(lengthOf(edit()), now + by))) },
-  toggle: takeOut, play: playOrPause, cut: () => void cutHere().catch(describe),
-  zoom: by => strip.zoomBy(by * ZOOM_STEP), travel: forward => travel(forward ? redo : undo),
+  pause: () => stage.pause(), jump: by => { stage.pause(); if (Number.isFinite(by)) void relative(() => targetAt(now + by)); else void goTo(by) },
+  ripple: () => button('ripple').click(), toggle: takeOut, play: playOrPause, cut: requestCut,
+  zoom: by => strip.zoomBy(by * ZOOM_STEP), travel: forward => forward ? goForward() : goBack(),
+  selectClip: () => { stage.pause(); void goTo(startOf(edit(), list.focused() ?? here())) },
   move: by => { const index = list.focused() ?? here(); movePiece(index, index + by) },
   step: (by, seconds) => {
     if (!seconds) return step(by)
     stage.pause()
-    void goTo(Math.min(lengthOf(edit()), now + by))
+    void relative(() => targetAt(now + by))
   },
 })
 

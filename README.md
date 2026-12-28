@@ -1,7 +1,7 @@
 <h1 align="center">Seamcut editor</h1>
 <p align="center">Cut, join and caption videos in your browser without uploading them.</p>
 <p align="center">
-  <img alt="release v0.1.0-beta.1" src="https://img.shields.io/badge/release-v0.1.0--beta.1-087f70?style=flat-square">
+  <img alt="release v0.1.0-beta.2" src="https://img.shields.io/badge/release-v0.1.0--beta.2-087f70?style=flat-square">
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-526378?style=flat-square">
   <img alt="language TypeScript" src="https://img.shields.io/badge/language-TypeScript-3568a5?style=flat-square">
   <img alt="target Browser" src="https://img.shields.io/badge/target-Browser-7857a2?style=flat-square">
@@ -11,23 +11,33 @@
 </p>
 <p align="center">
   <strong><a href="https://rasilica.github.io/seamcut-editor/">Open editor</a></strong> ·
-  <a href="https://github.com/Rasilica/seamcut-editor/releases/download/v0.1.0-beta.1/Seamcut-0.1.0-beta342.zip">Download ZIP</a> ·
+  <a href="https://github.com/Rasilica/seamcut-editor/releases/download/v0.1.0-beta.2/Seamcut-Editor-0.1.0-beta.2.zip">Download ZIP</a> ·
   <a href="README.ko.md">한국어</a>
 </p>
 
-Editing a recording? Try the sample or run the downloaded ZIP locally with Python 3.
-
-```sh
-python3 -m zipfile -e Seamcut-0.1.0-beta342.zip Seamcut
-cd Seamcut/site/editor
-python3 -m http.server 8080 --bind 127.0.0.1
-```
-
 ## First edit
 
-1. Open [localhost](http://127.0.0.1:8080/) and use the sample or open a video. Preview starts muted.
-2. Move to the start and end of the unwanted section, pressing **Enter** at each point.
-3. Click the middle piece to exclude it. Choose **Save** to export with audio.
+1. [Open the editor](https://rasilica.github.io/seamcut-editor/) and try the sample or open a video. Preview starts muted.
+2. Press **G** to go to a time and **← / →** to step by frame. Press **I** on the first frame and **O** on the last, then choose **Keep only range**.
+3. Use **Save project** to keep your edits as JSON. Choose **Export video** and a different file from the original. The exported video can include audio.
+
+## What's new in beta 2
+
+Zooming loads thumbnails near the visible timeline. Editing a caption updates just that row. Export now waits for pending cuts and deletions. If autosave fails, the editor warns you before you switch projects.
+
+See the [AI editing guide](tools/README.md) for short clips and caption corrections. Basic editing runs in the browser. The optional local helper runs separately. Transcripts you send to Claude or Codex go to that service.
+
+## Run the ZIP locally
+
+With Python 3 installed, open a terminal in the download folder.
+
+```sh
+python3 -m zipfile -e Seamcut-Editor-0.1.0-beta.2.zip beta2
+cd beta2/Seamcut
+python3 -m http.server 8080 --bind 127.0.0.1 --directory site
+```
+
+[Local editor](http://127.0.0.1:8080/editor/)
 
 ## Features
 
@@ -47,7 +57,7 @@ python3 -m http.server 8080 --bind 127.0.0.1
 | --- | --- |
 | Space / K | Play or pause |
 | J / L | Jump five seconds back or forward |
-| Enter | Split at the playhead |
+| S | Split at the playhead |
 | Ctrl / ⌘ + Z | Undo |
 | Ctrl / ⌘ + S | Save project JSON |
 | ? | Show all shortcuts |
@@ -72,8 +82,11 @@ flowchart LR
 <details>
 <summary>Build from source · Node.js 22.18+</summary>
 
+Start in the extracted `beta2/Seamcut` directory.
+
 ```sh
-npm install --no-save https://github.com/Rasilica/seamcut/releases/download/v0.1.0-beta.1/seamcut-0.1.0.tgz https://github.com/Rasilica/seamcut-timeline/releases/download/v0.1.0-beta.1/seamcut-timeline-0.1.0.tgz https://github.com/Rasilica/seamcut-compose/releases/download/v0.1.0-beta.1/seamcut-compose-0.1.0.tgz
+cd source/seamcut-editor
+npm install --no-save ../../packages/*.tgz
 npm run build
 npm run page
 python3 -m http.server 8080 --bind 127.0.0.1 --directory site
@@ -83,7 +96,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 
 ## Known limits
 
-Project JSON stores edits and file names only. Keep originals for relinking. Autosaves belong to this browser and site. Export JSON before clearing site data. Source builds need a local resubsync build for subtitle sync.
+Project JSON does not include the media. Keep the originals alongside it. Relinking samples up to 12 KiB per file and cannot guarantee an exact match. Autosaves are specific to the browser and site. Save JSON before switching between local and hosted versions or clearing site data.
 
 ## License
 

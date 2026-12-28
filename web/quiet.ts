@@ -6,6 +6,30 @@ interface Block {
   buffer: Pick<AudioBuffer, 'length' | 'sampleRate' | 'numberOfChannels' | 'getChannelData'>
 }
 
+/** Mono, 16 kHz. Keep packet gaps at their original offsets. */
+export async function speechPCM(blocks: AsyncIterable<Block> | readonly Block[], from:number, to:number, signal:AbortSignal) {
+  if (!(to > from && to-from <= 600)) throw Error('Invalid speech duration')
+  const pcm = new Int16Array(Math.floor((to-from)*16000))
+  for await (const {timestamp,buffer} of blocks) {
+    signal.throwIfAborted()
+    const {sampleRate,length,numberOfChannels} = buffer
+    const channels = Array.from({length:numberOfChannels},(_,i)=>buffer.getChannelData(i))
+    const start = Math.max(0,Math.ceil((from-timestamp)*sampleRate))
+    const end = Math.min(length,Math.ceil((to-timestamp)*sampleRate))
+    const offset = (timestamp-from)*16000
+    for (let i=Math.max(0,Math.ceil(offset)); i<pcm.length; i++) {
+      const a = Math.max(start,Math.floor((i-offset)*sampleRate/16000))
+      if (a>=end) break
+      const b = Math.min(end,Math.max(a+1,Math.floor((i+1-offset)*sampleRate/16000)))
+      let sum = 0
+      for (const channel of channels) for (let j=a;j<b;j++) sum += channel[j]!
+      const mean = sum/((b-a)*numberOfChannels)
+      pcm[i] = Math.round(Math.max(-1,Math.min(1,mean))*32767)
+    }
+  }
+  return pcm
+}
+
 const PEAK = 0.005
 const MINIMUM = 1
 const KEEP = 0.15

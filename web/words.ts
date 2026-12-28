@@ -72,12 +72,36 @@ export function eraseFile(all: AllWords, id: number): AllWords {
   return all.filter(one => !isAlike(one))
 }
 
+// Keep the original drawing order, even after cues are moved or multiple transcripts overlap.
+const BLOCK = 32
+const bounds = new WeakMap<AllWords, readonly { from: number; to: number }[]>()
+
+function matching(all: AllWords, from: number, to: number, accept: (word: Words) => boolean): Words[] {
+  if (all.length <= BLOCK) return all.filter(accept)
+  let ranges = bounds.get(all)
+  if (!ranges) {
+    ranges = Array.from({ length: Math.ceil(all.length / BLOCK) }, (_, i) => {
+      const group = all.slice(i * BLOCK, (i + 1) * BLOCK)
+      return { from: Math.min(...group.map(w => w.from)), to: Math.max(...group.map(w => w.to)) }
+    })
+    bounds.set(all, ranges)
+  }
+  const found: Words[] = []
+  for (const [i, range] of ranges.entries()) {
+    if (range.to <= from || range.from - SAME > to) continue
+    const end = Math.min(all.length, (i + 1) * BLOCK)
+    for (let j = i * BLOCK; j < end; j++) if (accept(all[j]!)) found.push(all[j]!)
+  }
+  return found
+}
+
 /** What is seen over a picture that begins at `time`. */
-export const wordsAt = (all: AllWords, source: number, time: number): Words[] => seenAt(all, time).filter(one => one.source === source)
+export const wordsAt = (all: AllWords, source: number, time: number): Words[] =>
+  seenAt(matching(all, time, time, one => one.source === source), time)
 
 /** What is there at any time of a stretch of a video. */
 export const wordsIn = (all: AllWords, { source, from, to }: Pick<Part, 'source' | 'from' | 'to'>): Words[] =>
-  all.filter(one => one.source === source && one.from < to - SAME && one.to > from + SAME)
+  matching(all, from, to, one => one.source === source && one.from < to - SAME && one.to > from + SAME)
 
 /** What is seen at a time of the new video, and how much there is of it. While pieces blend, there are two. */
 export const layersAt = (plan: Plan, all: AllWords, time: number): { captions: Words[]; level: number }[] => onScreenAt(plan, time, SAME)

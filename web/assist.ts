@@ -37,7 +37,7 @@ async function sync(video: File, subtitle: File, lang: string): Promise<Caption[
   }
 }
 
-async function quietParts(video: Video, piece: Piece) {
+export async function quietParts(video: Video, piece: Piece) {
   const audio = video.source.audio[0]!
   const regions = await gaps(new AudioBufferSink(audio).buffers(piece.from, piece.to), piece.from, piece.to)
   const aligned: [number, number][] = []

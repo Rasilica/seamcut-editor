@@ -5,8 +5,15 @@ import { durationOf } from './retime.ts'
 
 export const MAX_PROJECT = 8 * 1024 * 1024
 
-export const fileNames = ({ files, insets = [], background = [] }: Kept) =>
-  [...new Set([...files, ...background, ...insets].map(file => file.name))]
+export function fileNames({ files, insets = [], background = [] }: Kept) {
+  const names = new Map<string, Set<string>>()
+  for (const { name, size, sample } of [...files, ...background, ...insets]) {
+    const versions = names.get(name) ?? new Set<string>()
+    versions.add(size + '/' + (sample ?? ''))
+    names.set(name, versions)
+  }
+  return [...names].map(([name, versions]) => versions.size > 1 ? name + ' ×' + versions.size : name)
+}
 
 function requireValid(ok: boolean): asserts ok {
   if (!ok) throw new RangeError('Invalid project')
@@ -32,6 +39,7 @@ function validateProject({ files, edit, view, words = [], background = [], inset
   requireValid(Array.isArray(insets) && insets.length <= 128 && Array.isArray(background) && background.length <= 128)
   for (const file of [...files, ...background, ...insets]) {
     requireValid(typeof file.name === 'string' && !!file.name && file.name.length <= 1024 && !/[\/\\\x00]/.test(file.name))
+    requireValid(file.sample === undefined || typeof file.sample === 'string' && /^[a-f0-9]{16}$/.test(file.sample))
     requireValid(Number.isSafeInteger(file.size) && file.size >= 0 && !Object.hasOwn(file, 'handle'))
   }
   const lengths = files.map(({ steps = [] }) => {
@@ -59,6 +67,9 @@ function validateProject({ files, edit, view, words = [], background = [], inset
     checkStyle(word)
   }
   if (view !== undefined) checked(view)
+  for (const { locked, off } of [...insets, ...background]) {
+    requireValid((locked === undefined || typeof locked === 'boolean') && (off === undefined || typeof off === 'boolean'))
+  }
   for (const layer of insets) validate(layer)
   activeSounds(background, Infinity)
 }

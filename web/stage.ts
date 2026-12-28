@@ -1,6 +1,6 @@
 // Plays the pieces one after the other. Two players take turns: while one plays, the other one already
 // waits at the beginning of the next part, or comes in over it.
-import { pictureLevel, soundLevel } from 'seamcut/editor'
+import { onScreenAt, pictureLevel, soundLevel } from 'seamcut/editor'
 import { nextKept, partIndex, type Edit, type Piece, type Plan } from 'seamcut-timeline'
 import { indexOfId, playingIndex } from './timing.ts'
 import { Gains } from './gains.ts'
@@ -34,11 +34,11 @@ const FORGET_MS = 10_000
 const INTO_PICTURE = 0.004
 
 /** Firefox plays MOV files, but only by the name of MP4. */
-const addressOf = (file: File): string =>
+export const addressOf = (file: File): string =>
   URL.createObjectURL(file.type === 'video/quicktime' ? file.slice(0, file.size, 'video/mp4') : file)
 
 /** Later, as Safari complains if it is still reading. */
-const forget = (address: string): void => void setTimeout(() => URL.revokeObjectURL(address.replace(/#.*/, '')), FORGET_MS)
+export const forget = (address: string): void => void setTimeout(() => URL.revokeObjectURL(address.replace(/#.*/, '')), FORGET_MS)
 
 const waitForSeek = (video: HTMLVideoElement): Promise<void> => new Promise(resolve => {
   const done = () => {
@@ -100,6 +100,47 @@ async function seek(player: Player, time: number): Promise<void> {
   }
 }
 
+// Keep a single extra decoder active while the visible SD thumbnails are being sampled.
+let sampling = Promise.resolve()
+
+export function previewPictures(file: File, times: readonly number[], height: number, signal: AbortSignal) {
+  const batch = sampling.then(() => samplePaused(file, times, height, signal))
+    .catch(error => { if (!signal.aborted) console.warn('Using decoded thumbnails', error) })
+  sampling = batch.then(() => {})
+  return batch
+}
+
+async function samplePaused(file: File, times: readonly number[], height: number, signal: AbortSignal) {
+  if (signal.aborted) return
+  const player = makePlayer()
+  const { video } = player
+  const close = () => unload(player)
+  signal.addEventListener('abort', close, { once: true })
+  const timer = setTimeout(close, 2 * SEEK_LIMIT_MS)
+  try {
+    if (!await load(player, file)) return
+    const width = Math.round(height * video.videoWidth / video.videoHeight)
+    if (!Number.isFinite(width) || width < 1 || width > 2048) return
+    const frames: HTMLCanvasElement[] = []
+    for (const time of times) {
+      const at = Math.max(0, Math.min(video.duration - INTO_PICTURE, time + INTO_PICTURE))
+      await seek(player, at)
+      if (!player.file || video.readyState < 2 || video.seeking || Math.abs(video.currentTime - at) > INTO_PICTURE) return
+      const canvas = Object.assign(document.createElement('canvas'), { width, height })
+      const pen = canvas.getContext('2d')
+      if (!pen) return
+      pen.drawImage(video, 0, 0, width, height)
+      if (!pen.getImageData(width >> 1, height >> 1, 1, 1).data[3]) return
+      frames.push(canvas)
+    }
+    return frames
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', close)
+    close()
+  }
+}
+
 type Planned = Plan[number]
 
 /** Whether the same player can go on from one part to the next. */
@@ -108,12 +149,21 @@ const isSeamless = (part: Planned, next: Planned): boolean =>
 
 const shapeOf = ({ video }: Player): number => video.videoWidth / video.videoHeight
 
+function mixPictures(under: Player, over: Player, level: number): void {
+  over.video.style.zIndex = '1'
+  over.video.style.opacity = String(level)
+  // Fade the area left uncovered by an incoming picture with a different shape.
+  if (Math.abs(shapeOf(under) - shapeOf(over)) > 0.01) under.video.style.opacity = String(1 - level)
+  else if (under.video.inert) under.video.style.opacity = '1'
+}
+
 export class Stage {
   isPlaying = false
   private readonly playing: Playing
   private front = makePlayer()
   private back = makePlayer()
   private isUnlocked = false
+  private frame = 0
   /** The piece that is played. */
   private id = 0
   /** While the next piece is not ready, nothing is played. */
@@ -121,6 +171,7 @@ export class Stage {
   private prepared: { key: string; isReady: Promise<void>; isDone: boolean } | null = null
   /** Whether the player of the next part is shown over the other one already. */
   private isBlending = false
+  private incomingSelected = false
   private readonly gains = new Gains()
   /** Counts up whenever something else is to be played, so that what is still waiting gives up. */
   private turn = 0
@@ -142,40 +193,87 @@ export class Stage {
     this.gains.mute(muted)
   }
 
-  /** Shows a video at a time, once it can be shown. */
-  async show(file: File, time: number): Promise<void> {
+  /** Return the output time for captions. Trimming can also show a frame outside the edit. */
+  async show(file: File, time: number, frame?: { id: number | null; timestamp: number }): Promise<number | undefined> {
+    if (this.isPlaying) return
+    const turn = ++this.turn
     const player = this.front.file === file ? this.front : this.back
     this.prepared = null
-    if (!(await load(player, file, time))) return
+    if (!(await load(player, file, time)) || turn !== this.turn) return
     await seek(player, time)
-    if (player !== this.front && player.file === file) {
-      this.swap()
-      if (!this.isPlaying) unload(this.back)
+    if (turn !== this.turn || player.file !== file) return
+    const plan = this.playing.plan()
+    const part = frame && frame.id !== null ? plan[partIndex(plan, frame.id)] : undefined
+    if (!part || !frame) {
+      this.showPlayer(player, false)
+      return
     }
+    const at = part.at + Math.max(0, frame.timestamp - part.from)
+    const [under, over] = onScreenAt(plan, at, SAME)
+    const incoming = part === over
+    const other = under && over && (incoming ? under : over)
+    const back = player === this.front ? this.back : this.front
+    const ready = other && await this.align(back, other, at, turn)
+    if (turn !== this.turn) return
+    // Apply both players together so a slow second seek never flashes the unblended picture.
+    this.showPlayer(player, !!ready)
+    if (other && over && ready) {
+      this.incomingSelected = incoming
+      this.isBlending = true
+      mixPictures(incoming ? back : player, incoming ? player : back, pictureLevel(over, at - over.at))
+      this.gains.set(back.video, soundLevel(other, at - other.at))
+    } else {
+      const light = pictureLevel(part, at - part.at)
+      if (light < 1) player.video.style.filter = `brightness(${light})`
+    }
+    return at
+  }
+
+  private showPlayer(player: Player, keepBack: boolean): void {
+    if (player === this.front) return this.reset()
+    this.swap()
+    if (!keepBack) unload(this.back)
+  }
+
+  private async align(player: Player, part: Planned, at: number, turn: number): Promise<boolean> {
+    const file = this.playing.fileOf(this.firstOf(part))
+    const time = part.from + Math.max(0, at - part.at) + INTO_PICTURE
+    if (!(await load(player, file, time)) || turn !== this.turn) return false
+    await seek(player, time)
+    return player.file === file
   }
 
   /** Has to be called while a click is handled, as phones do not let a page play videos at other times. */
-  play(index: number, time: number): void {
+  play(index: number, time: number, frameDuration = 0): void {
     const piece = this.playing.edit()[index]
     if (!piece || this.isPlaying) return
-    if (!this.isUnlocked) {
+    if (!this.isUnlocked && !this.isBlending) {
       this.back.video.play().catch(() => {}) // It is stopped at once.
       this.back.video.pause()
-      this.isUnlocked = true
     }
+    this.isUnlocked = true
     this.isPlaying = true
     this.tune()
     this.id = piece.id
     this.playing.onChange(true)
-    const isShown = this.front.file === this.playing.fileOf(piece) && Math.abs(this.front.video.currentTime - time) < 1
-    if (isShown) void this.start(this.front)
-    else void this.goTo({ ...piece, from: time })
-    requestAnimationFrame(this.follow)
+    const { video } = this.front
+    const isShown = this.front.file === this.playing.fileOf(piece) && !video.ended && !video.seeking &&
+      video.currentTime >= time - SAME && video.currentTime < Math.min(piece.to, time + frameDuration + SAME)
+    if (isShown) {
+      void this.start(this.front)
+      const turn = this.turn
+      if (this.isBlending) this.back.video.play().catch(() => { if (this.turn === turn) this.reset() })
+    } else {
+      this.reset()
+      void this.goTo({ ...piece, from: time })
+    }
+    this.frame = requestAnimationFrame(this.follow)
   }
 
   pause(): void {
     if (!this.isPlaying) return
     this.isPlaying = false
+    cancelAnimationFrame(this.frame)
     this.isWaiting = false
     this.turn++
     this.front.video.pause()
@@ -191,6 +289,8 @@ export class Stage {
 
   close(): void {
     this.pause()
+    this.turn++
+    this.reset()
     this.prepared = null
     unload(this.front)
     unload(this.back)
@@ -198,7 +298,7 @@ export class Stage {
 
   private readonly follow = (): void => {
     if (!this.isPlaying) return
-    requestAnimationFrame(this.follow)
+    this.frame = requestAnimationFrame(this.follow)
     if (this.isWaiting) return
     const edit = this.playing.edit()
     const plan = this.playing.plan()
@@ -216,9 +316,19 @@ export class Stage {
     const index = playingIndex(edit, part, video.currentTime)
     this.id = edit[index]!.id
     this.playing.onTime(index, video.currentTime)
-    if (next && !isSeamless(part, next)) void this.prepare(this.firstOf(next))
-    this.blend(part, next)
     this.level(part, this.front)
+    if (this.incomingSelected) {
+      const previous = plan[number - 1]
+      const since = video.currentTime - part.from
+      if (previous && since < part.blend) {
+        mixPictures(this.back, this.front, since / part.blend)
+        this.gains.set(this.back.video, soundLevel(previous, this.back.video.currentTime - previous.from))
+        return
+      }
+      this.reset()
+    }
+    if (next && !this.isBlending && !isSeamless(part, next)) void this.prepare(this.firstOf(next))
+    this.blend(part, next)
   }
 
   private firstOf({ ids }: Planned): Piece {
@@ -249,11 +359,7 @@ export class Stage {
       this.isBlending = true
       over.play().catch(() => {}) // It is started again when it is the only one.
     }
-    const level = since / next.blend
-    over.style.zIndex = '1'
-    over.style.opacity = String(level)
-    // Else what is wider or higher would go away at once in the end.
-    if (Math.abs(shapeOf(this.front) - shapeOf(this.back)) > 0.01) video.style.opacity = String(1 - level)
+    mixPictures(this.front, this.back, since / next.blend)
     this.gains.set(over, soundLevel(next, over.currentTime - next.from))
   }
 
@@ -272,7 +378,7 @@ export class Stage {
       this.back.video.pause()
       this.prepared = null
     }
-    this.isBlending = false
+    this.isBlending = this.incomingSelected = false
     for (const { video } of [this.front, this.back]) video.removeAttribute('style')
   }
 

@@ -8,9 +8,14 @@ import { openWorkspace } from './workspace.ts'
 import { active, changed, soundsPlain, type View } from 'seamcut/editor'
 import { CannotCut, type Background, type Clip, type Reason } from 'seamcut'
 
-export interface Order {
-  clips: Clip[]
+interface Workspace {
   readonly tab?: string
+  readonly jobId?: string
+}
+
+export interface Order extends Workspace {
+  readonly collect?: boolean
+  clips: Clip[]
   view: View
   insets: readonly Inset[]
   background: readonly Background[]
@@ -19,10 +24,9 @@ export interface Order {
   to: FileSystemFileHandle | string
 }
 
-export interface Prepare {
+export interface Prepare extends Workspace {
   readonly step: Step
   readonly file: File
-  readonly tab?: string
 }
 
 export type Answer =
@@ -103,8 +107,8 @@ async function run(order: Order | Prepare): Promise<void> {
     told = done
     answer({ kind: 'progress', done })
   }
-  const name = crypto.randomUUID()
-  const folder = await openWorkspace(order.tab)
+  const folder = typeof crypto.randomUUID === 'function' ? await openWorkspace(order.tab, order.jobId) : undefined
+  const name = folder ? crypto.randomUUID() : ''
   if ('step' in order) {
     await prepareSound([], true)
     const file = await retime(order.file, order.step, tell, await storedFile(folder, name + '.mp4'))

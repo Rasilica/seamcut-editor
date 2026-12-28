@@ -55,7 +55,7 @@ export class Tune {
   }
 
   show(next: Shown): void {
-    // This is called for every picture that is played, and a list that changes would close.
+    // Replacing a list while it is open would close it.
     const key = JSON.stringify(next)
     if (key === this.shown) return
     this.shown = key

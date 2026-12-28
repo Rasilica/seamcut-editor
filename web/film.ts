@@ -1,5 +1,6 @@
 // What the page shows of a video besides playing it: single pictures, small ones and the sound.
 import { AudioBufferSink, CanvasSink, EncodedPacketSink, InputDisposedError, type InputAudioTrack, type InputVideoTrack } from 'mediabunny'
+import { previewPictures } from './stage.ts'
 
 const SAME = 0.0005
 
@@ -66,13 +67,22 @@ export class SmallPictures {
   private readonly made = new Map<string, HTMLCanvasElement | OffscreenCanvas | null>()
   private wanted: Wanted[] = []
   private isReading = false
+  private readonly lifetime = new AbortController()
+  private readonly previewFile?: File
 
-  constructor(track: InputVideoTrack, length: number, onMade: () => void) {
+  constructor(track: InputVideoTrack, length: number, onMade: () => void, previewFile?: File) {
+    this.previewFile = previewFile
     this.track = track
     this.length = length
     this.packets = new EncodedPacketSink(track)
     this.sink = new CanvasSink(track, { height: HEIGHT })
     this.onMade = onMade
+  }
+
+  close(): void {
+    this.lifetime.abort()
+    this.wanted = []
+    this.made.clear()
   }
 
   /** The best one there is so far for a time, where one every `distance` seconds is needed. */
@@ -89,7 +99,7 @@ export class SmallPictures {
     const level = this.levelFor(distance)
     const wishes = new Map(times.map(time => this.wish(level, time)).map(wish => [wish.key, wish]))
     this.wanted = [...wishes.values()].filter(({ key }) => !this.made.has(key)).sort((a, b) => a.time - b.time)
-    if (this.isReading) return
+    if (this.isReading || !this.wanted.length || this.lifetime.signal.aborted) return
     this.isReading = true
     try {
       // Firefox plays HEVC, but shows no single pictures of it.
@@ -106,8 +116,17 @@ export class SmallPictures {
       const start = await this.packets.getKeyPacket(time, { metadataOnly: true })
       return start && time - start.timestamp < distance ? start.timestamp : time
     }))
-    let i = 0
-    for await (const picture of this.sink.canvasesAtTimestamps(times)) this.made.set(wishes[i++]!.key, picture?.canvas ?? null)
+    const { signal } = this.lifetime
+    const previews = this.previewFile && await previewPictures(this.previewFile, times, HEIGHT, signal)
+    if (signal.aborted) return
+    if (previews) previews.forEach((picture, i) => this.made.set(wishes[i]!.key, picture))
+    else {
+      let i = 0
+      for await (const picture of this.sink.canvasesAtTimestamps(times)) {
+        if (signal.aborted) return
+        this.made.set(wishes[i++]!.key, picture?.canvas ?? null)
+      }
+    }
     for (const key of this.made.keys()) if (this.made.size > MOST_KEPT) this.made.delete(key)
     this.onMade()
   }

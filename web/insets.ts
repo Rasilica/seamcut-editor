@@ -1,3 +1,4 @@
+import { direct } from './direct.ts'
 import { lengths } from './timing.ts'
 import { ask } from './files.ts'
 import { clock } from 'seamcut-timeline'
@@ -5,6 +6,7 @@ import { localTime, poseAt, removeKey, sameTime, setKey, type Pose, inRange, sou
 
 type Layers = readonly Inset[]
 interface Editor {
+  current(): object
   time(): number
   pause(): void
   seek(time: number): Promise<void>
@@ -15,6 +17,9 @@ interface Editor {
 
 export class Insets {
   private readonly panel = document.getElementById('insets')!
+  private readonly add = document.getElementById('add-inset') as HTMLButtonElement
+  private allowed = false
+  private adding = false
   private readonly canvas = document.createElement('canvas')
   private readonly buffer = document.createElement('canvas')
   private readonly stack = new Stack()
@@ -28,17 +33,21 @@ export class Insets {
 
   constructor(editor: Editor) {
     this.editor = editor
+    direct(() => this.layers, i => this.editTime(i, this.editor.time()), (i, pose, time) => {
+      const layer = this.layers[i]!
+      const next = layer.keys?.length ? setKey(layer, time, pose) : { ...layer, ...pose }
+      editor.change(this.layers.with(i, next))
+    })
     this.canvas.width = 0
     this.canvas.id = 'inset-preview'
     this.canvas.setAttribute('aria-hidden', 'true')
     document.getElementById('picture')!.append(this.canvas)
     new ResizeObserver(() => this.follow(this.time)).observe(this.canvas)
-    const add = document.getElementById('add-inset') as HTMLButtonElement
-    add.onclick = async () => {
+    this.add.onclick = async () => {
       editor.pause()
-      const before = this.layers
+      const before = editor.current()
       const at = Math.round(editor.time() * 100) / 100
-      add.disabled = true
+      this.adding = this.add.disabled = true
       try {
         const files = await ask(document.getElementById('inset-file') as HTMLInputElement)
         const added: Inset[] = []
@@ -49,16 +58,22 @@ export class Insets {
           await item.close()
           added.push({ file, at, duration, scale: 30, x: 100, y: 100, opacity: 100 })
         }
-        if (added.length && this.layers === before) {
-          editor.tell('')
-          editor.change([...before, ...added])
-        }
+        if (!added.length) return
+        if (editor.current() !== before) return editor.tell(editor.text.timelineChanged!)
+        editor.tell('')
+        editor.change([...this.layers, ...added])
       } catch {
-        if (before === this.layers) editor.tell(editor.text.insetFailed!)
+        if (before === editor.current()) editor.tell(editor.text.insetFailed!)
       } finally {
-        add.disabled = false
+        this.adding = false
+        this.add.disabled = !this.allowed
       }
     }
+  }
+
+  allow(allowed: boolean): void {
+    this.allowed = allowed
+    this.add.disabled = this.adding || !allowed
   }
 
   show(layers: Layers, end: number): void {
@@ -74,6 +89,9 @@ export class Insets {
       layers.forEach(({ file }, i) => this.addRow(file, i))
     }
     this.panel.querySelectorAll('fieldset').forEach((row, i) => {
+      row.disabled = !!layers[i]!.locked
+      row.querySelector<HTMLInputElement>('[name=locked]')!.checked = row.disabled
+      row.querySelector<HTMLInputElement>('[name=off]')!.checked = !!layers[i]!.off
       const layer = layers[i]!
       for (const input of row.querySelectorAll<HTMLInputElement>('input[type=number]'))
         input.value = String(layer[input.name as 'at' | 'duration'])
@@ -122,7 +140,7 @@ export class Insets {
 
   private addRow(file: File, i: number): void {
     const row = this.panel.querySelector('template')!.content.firstElementChild!.cloneNode(true) as HTMLFieldSetElement
-    row.querySelector('legend')!.textContent = (i + 1) + ' · ' + file.name
+    row.querySelector('legend span')!.textContent = (i + 1) + ' · ' + file.name
     const change = (layer: Inset, key?: string) => this.editor.change(this.layers.with(i, layer), key)
     row.querySelector<HTMLButtonElement>('.key')!.onclick = () => {
       const layer = this.layers[i]!
@@ -150,7 +168,7 @@ export class Insets {
       }
       this.updateRow(row, i)
     }
-    for (const input of row.querySelectorAll('input')) {
+    for (const input of row.querySelectorAll<HTMLInputElement>('input:not([type=checkbox])')) {
       const range = input.type === 'range'
       input[range ? 'oninput' : 'onchange'] = () => {
         const layer = this.layers[i]!
@@ -165,6 +183,10 @@ export class Insets {
           if (this.active(layer, time)) change(setKey(layer, time, { ...poseAt(layer, time), ...patch }), 'inset ' + i + key + time)
         } else change({ ...layer, ...patch }, range ? 'inset ' + i + key : undefined)
       }
+    }
+    for (const name of ['locked', 'off'] as const) {
+      const input = row.querySelector<HTMLInputElement>('[name=' + name + ']')!
+      input.onchange = () => change({ ...this.layers[i]!, [name]: input.checked })
     }
     row.querySelector('button')!.onclick = () => this.editor.change(this.layers.filter((_, index) => index !== i))
     this.panel.append(row)
