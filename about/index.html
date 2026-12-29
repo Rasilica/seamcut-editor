@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Local video editor · Seamcut</title>
+<link rel="icon" href="../icon.svg"><link rel="stylesheet" href="../launch.css">
+<header><a class="brand" href="../about/"><img src="../icon.svg" width="38" height="38" alt="">Seamcut</a>
+<a href="ko/" lang="ko">한국어</a>
+<a href="https://github.com/Rasilica/seamcut-editor">GitHub ↗</a></header>
+<main>
+<section class="hero"><div><b>SEAMCUT &nbsp; / &nbsp; WEB EDITOR</b>
+<h1>Keep the cut.<br>Skip the upload.</h1>
+<p>Trim a recording, add captions and save a new MP4 right in your browser. Try the sample first.</p>
+<a class="cta" href="../">Open editor &nbsp; →</a><a href="#ai">Local AI ↓</a></div>
+<figure><video controls muted playsinline preload="none" poster="../poster.jpg" src="../demo.mp4" aria-label="Mark and export a range"></video>
+<figcaption>00:30 &nbsp; / &nbsp; Silent demo · Mark a range and export</figcaption></figure></section>
+<figure class="comparison"><figcaption id="compare-label">Left · Original / Right · Seamcut export. At 3s the edit jumps to 14.375s. Silent side-by-side comparison.</figcaption>
+<video controls muted playsinline preload="none" aria-labelledby="compare-label" src="../comparison.mp4"></video></figure>
+<section class="steps">
+<article><b>01 &nbsp; / &nbsp; G</b><h2>Find the frame</h2>Jump to a time with G. Use the arrow keys to move one frame at a time.</article>
+<article><b>02 &nbsp; / &nbsp; I + O</b><h2>Keep a range</h2>Mark the first and last frames with I and O, then choose Keep only range.</article>
+<article><b>03 &nbsp; / &nbsp; MP4</b><h2>Save a copy</h2>Export video to a new file. Compatible cuts reuse frames. Save project JSON separately to edit again.</article></section>
+<section id="ai"><b>AI &nbsp; / &nbsp; macOS</b><h2>Use your own AI tools</h2>
+<p>In the local bundle, open Seamcut AI.command with Python 3. Sign in to Claude Code for shorts, or Claude Code or Codex for Studio. Korean transcription is optional on Apple silicon.</p>
+<p>AI requests send selected text to the provider and may incur usage charges.</p>
+<a href="../community/">Privacy & feedback →</a> · <a href="https://github.com/Rasilica/seamcut-editor/releases">Releases ↗</a></section></main>
+<footer><a href="../">Open editor</a><a href="../community/">Privacy & feedback</a><a href="../THIRD-PARTY.txt">MIT + notices</a>
+<small>Demo · <a href="https://mango.blender.org/">Tears of Steel</a> © Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · excerpt, edited</small></footer></html>

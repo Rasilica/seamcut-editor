@@ -17,14 +17,14 @@
 <body>
 <a class="skip" href="#play">Skip to playback</a>
 <header>
-  <p class="name">Seamcut</p>
+  <p class="name"><a href="about/">Seamcut</a></p>
   <button type="button" id="create-film" aria-haspopup="dialog">AI Studio</button>
   <button type="button" class="open other">Start over</button>
   <button type="button" id="load-project">Open project</button>
   <button type="button" class="other" id="save-project" aria-keyshortcuts="Control+S Meta+S">Save project</button>
   <span class="other" id="save-state"></span>
   <nav>
-    <button type="button" id="key-help" aria-haspopup="dialog" aria-keyshortcuts="?">Shortcuts</button>
+    <button type="button" id="key-help" aria-haspopup="dialog" aria-keyshortcuts="?">Workspace & keys</button>
     <a href="ko/" hreflang="ko" lang="ko">한국어</a></nav>
   <button type="button" id="save" class="main" disabled>Export video</button>
 </header>
@@ -34,7 +34,13 @@
   <button type="button" id="stop">Stop</button>
 </div>
 <dialog id="key-dialog" aria-labelledby="key-title">
-  <h2 id="key-title">Shortcuts</h2>
+  <h2 id="key-title">Workspace & keys</h2>
+  <div class="desk-settings">
+    <label>Inspector width <select id="panel-width"><option value="auto">Auto</option><option value="20">20 rem</option><option value="24">24 rem</option><option value="28">28 rem</option></select></label>
+    <label>Inspector side <select id="dock"><option value="right">Right</option><option value="left">Left</option></select></label>
+    <label>Split key <select id="split-key"><option value="s">S</option><option value="b">B</option><option value="c">C</option></select></label>
+    <span role="status" id="desk-status"></span>
+  </div>
   <dl>
     <div><dt><kbd>Space</kbd> <kbd>K</kbd></dt><dd>Play or pause</dd></div>
     <div><dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>Go back or forward 5 seconds</dd></div>
@@ -42,11 +48,12 @@
     <div><dt><kbd>I</kbd> <kbd>O</kbd></dt><dd>Mark the first and last frames, both included. Esc clears the range.</dd></div>
     <div><dt><kbd>G</kbd></dt><dd>Go to time</dd></div>
     <div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Jump to the start or end</dd></div>
-    <div><dt><kbd>Enter</kbd> <kbd>S</kbd></dt><dd>Cut here</dd></div>
+    <div><dt><kbd>Enter</kbd> <kbd id="split-hint">S</kbd></dt><dd>Cut here</dd></div>
+    <div><dt><kbd>Ctrl/⌘ K</kbd> <kbd>⌘ B</kbd></dt><dd>Cut here</dd></div>
     <div><dt><kbd>Enter</kbd></dt><dd>On a focused clip, jump to its start. On a caption, edit its text.</dd></div>
     <div><dt><kbd>Space</kbd></dt><dd>On a focused clip, remove or restore it.</dd></div>
-    <div><dt><kbd>Shift + Delete</kbd></dt><dd>Remove this clip and close the gap. Other tracks keep their output times.</dd></div>
-    <div><dt><kbd>Alt</kbd></dt><dd>Hold Alt while dragging to bypass snapping.</dd></div>
+    <div><dt><kbd>Shift + Delete</kbd></dt><dd>Remove this clip and close the gap. Linked stems follow. Other tracks keep their output times.</dd></div>
+    <div><dt><kbd>Alt</kbd></dt><dd>Snap to cuts, playhead and clip edges. Hold Alt to bypass.</dd></div>
     <div><dt><kbd>Delete</kbd></dt><dd>Remove or restore the selected piece</dd></div>
     <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom in, out or fit all</dd></div>
     <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>S</kbd></dt><dd>Save project</dd></div>
@@ -54,6 +61,11 @@
     <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></dt><dd>Redo</dd></div>
   </dl>
   <button type="button" id="close-keys" autofocus>Close</button>
+</dialog>
+<dialog id="vp9-dialog" aria-labelledby="vp9-label">
+  <label id="vp9-label" for="vp9-progress">VP9 → MP4</label>
+  <progress id="vp9-progress" max="1" value="0"></progress>
+  <button type="button" id="vp9-stop">Stop</button>
 </dialog>
 <dialog id="jump-dialog" aria-labelledby="jump-title">
   <form>
@@ -82,6 +94,8 @@
     <p>Trim a recording, join clips and add captions right here. For simple cuts, only the frames near the cut need re-encoding.</p>
     <button type="button" class="open main">Open a video</button>
     <p class="or">Or drop a video anywhere on this page.</p>
+    <button type="button" id="try-cut" disabled>Split sample here</button>
+    <p class="or">30s practice · Split, press Delete to exclude the next piece, then export. Undo with Ctrl/⌘ Z. Sample edits are temporary.</p>
     <div id="last" hidden>
       <p>Your last work: <span id="last-name"></span></p>
       <button type="button" id="go-on">Go on with it</button>
@@ -103,19 +117,24 @@
         <button type="button" aria-keyshortcuts="ArrowRight" id="forward" aria-label="One frame forward" title="One frame forward"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
       </div>
       <button type="button" id="preview-sound" aria-pressed="false">Enable preview sound</button>
+    </div>
+    <div class="monitor-bar">
+      <strong>Viewer</strong>
       <select id="monitor-scale" aria-label="Preview zoom"><option value="fit">Fit preview</option><option value="native">100%</option></select>
       <label><input id="safe" type="checkbox">Safe area</label>
       <label><input id="direct" type="checkbox">Move overlays</label>
+      <button type="button" id="focus-edit" aria-pressed="false" aria-controls="drawer inspector"><svg viewBox="0 0 18 16" aria-hidden="true"><path d="M1 6V1h5m6 0h5v5m0 4v5h-5m-6 0H1v-5"/></svg>Focus</button>
     </div>
     <div class="tools">
-      <label title="Hold Alt while dragging to bypass snapping."><input id="snap" type="checkbox" checked>Snap</label>
+      <strong>Timeline</strong>
+      <label title="Snap to cuts, playhead and clip edges. Hold Alt to bypass."><input id="snap" type="checkbox" checked>Snap</label>
       <button type="button" id="cut" aria-keyshortcuts="Enter S">Cut here <kbd aria-hidden="true">S</kbd></button>
       <button type="button" id="range-toggle" aria-expanded="false" aria-controls="range-tools" title="Mark the first and last frames, both included. Esc clears the range.">Range</button>
       <button type="button" id="undo" disabled>Undo</button>
       <button type="button" id="redo" disabled>Redo</button>
       <div id="piece" role="group" aria-label="This piece" hidden>
         <button type="button" id="take"></button>
-        <button type="button" id="ripple" aria-keyshortcuts="Shift+Delete" title="Remove this clip and close the gap. Other tracks keep their output times.">Ripple delete</button>
+        <button type="button" id="ripple" aria-keyshortcuts="Shift+Delete" title="Remove this clip and close the gap. Linked stems follow. Other tracks keep their output times.">Ripple delete</button>
         <button type="button" id="earlier">Move earlier</button>
         <button type="button" id="later">Move later</button>
       </div>
@@ -130,6 +149,18 @@
       <button type="button" id="range-remove" disabled>Exclude range</button>
       <button type="button" id="range-close" aria-keyshortcuts="Escape">Clear</button>
     </div>
+    <div id="track-tools">
+      <button type="button" id="new-video"></button><button type="button" id="new-audio"></button><button type="button" id="main-audio"></button>
+      <span id="split-sound" hidden>
+        <button type="button" id="j-cut"></button>
+        <label><input id="cut-seconds" type="number" min="0.01" step="0.01" value="0.50"> <span id="cut-unit"></span></label>
+        <button type="button" id="l-cut"></button>
+        <button type="button" id="crossfade"></button>
+      </span>
+      <details><summary>Output time · Track mixer</summary><div id="main-tone">A1</div><div id="meters"></div><div id="rack"></div></details>
+      <div id="empty-tracks"></div>
+    </div>
+    <button type="button" id="drop-video" class="drop-track"></button>
     <canvas id="wave" aria-hidden="true"></canvas>
     <div id="ribbon">
       <div id="lane" class="lane" role="group" aria-label="Text and subtitles" hidden></div>
@@ -144,16 +175,19 @@
       </div>
       <div id="output-tracks" hidden>
         <div id="track-ruler" aria-hidden="true"></div>
+        <div id="output-main"></div>
         <div id="tracks" class="lane" role="group" aria-label="Output time" aria-describedby="track-help"></div>
       </div>
     </div>
-    <p id="track-help" hidden>Output time · Drag a bar to move it or its ends to trim. Click to seek. Alt + ← / → moves by 0.1 s, with Shift by 1 s.</p>
+    <button type="button" id="drop-audio" class="drop-track"></button>
+    <p id="track-help" hidden>Output time · Drag V1 clips past another clip’s midpoint to reorder. Drag an edge to snap to the playhead or a layer. Hold Alt to bypass. Shift-click Roll or Slip for 5 frames. Click V1 to seek in output time. Enter jumps to the start of the clip. Select a video layer and use Split video at the playhead. Move the right half to a new video track. Drag empty space to select clips. Ctrl or ⌘ + D duplicates onto new tracks. Shift-click to select multiple clips. Copy and paste at the playhead. Move non-overlapping clips onto one track by dragging or choosing a track number. Hold Alt to bypass snapping. Drag a bar to move it or its ends to trim. Click to seek. Alt + ← / → moves by 0.1 s, with Shift by 1 s.</p>
 
     <details id="drawer" open>
       <summary>Media & tools</summary>
       <div class="actions">
       <button type="button" id="add"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h12v14H3z M15 10l6-4v12l-6-4"/></svg>Add videos</button>
       <button type="button" id="add-inset"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8l10-5 10 5-10 5z M2 12l10 5 10-5 M2 16l10 5 10-5"/></svg>Add image or video layer</button>
+      <button id="proxy" type="button" data-mode="off" aria-pressed="false">Preview proxy</button>
       <h3>Text and subtitles</h3>
       <button type="button" id="write"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7V4h16v3 M12 4v16 M8 20h8"/></svg>Add text</button>
       <button type="button" id="subtitles"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2z M6 11h3 M12 11h6 M6 15h7 M16 15h2"/></svg>Add a subtitle file</button>
@@ -177,7 +211,7 @@
         <label>Font <select id="letter-font"><option value="sans">Sans serif</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></label>
         <label>Text color <input type="color" id="letter-color" value="#ffffff"></label>
         <label>Background <select id="backdrop"><option value="outline">Outline</option><option value="box">Dark box</option><option value="plain">None</option></select></label>
-        <label>Motion <select id="animation"><option value="none">None</option><option value="fade">Fade</option><option value="rise">Rise</option></select></label>
+        <label>Motion <select id="animation"><option value="none">None</option><option value="fade">Fade</option><option value="rise">Rise</option><option value="words">Word highlight</option></select></label>
         <label>Seconds <input type="number" id="length" min="0.1" step="0.1"></label>
         <button type="button" id="erase">Delete</button>
         <button type="button" id="erase-file" aria-label="Delete all subtitles from this file" title="Delete all subtitles from this file" hidden>Delete all</button>
@@ -211,18 +245,25 @@
         </div>
       </details>
       <details id="retime">
-        <summary>Speed, reverse or freeze one piece</summary>
-        <fieldset id="time-actions" aria-label="Speed, reverse or freeze one piece">
+        <summary>Piece speed, reverse, freeze and audio mix</summary>
+        <fieldset id="time-actions" aria-label="Piece speed, reverse, freeze and audio mix">
           <label>At the playhead <select id="time-mode">
             <option value="half">0.5×</option><option value="fast">1.5×</option><option value="double">2×</option>
+            <option value="split">Separate into editable audio tracks</option><option value="mix">Mix two audio tracks</option>
             <option value="reverse">Reverse picture and sound</option>
             <option value="hold1">Insert still 1s</option><option value="hold2">Insert still 2s</option><option value="hold5">Insert still 5s</option>
           </select></label>
+          <span id="pair-levels" hidden>
+            <label>A1 <input type="number" min="0" max="100" required value="50">%</label>
+            <label>A2 <input type="number" min="0" max="100" required value="50">%</label>
+            <small>Two mono or stereo tracks. Separate creates independent rows from a 1× original and enables the master limiter. Mix combines them. Over 100% combined may clip.</small>
+            <strong role="status" hidden>Combined gain exceeds 100%. Lower levels before mixing to one track.</strong>
+          </span>
           <button type="button" id="apply-time">Apply to piece</button>
         </fieldset>
         <div>
           <button type="button" id="stop-time" hidden>Stop</button>
-          <progress id="time-progress" max="1" value="0" aria-label="Speed, reverse or freeze one piece" hidden></progress>
+          <progress id="time-progress" max="1" value="0" aria-label="Piece speed, reverse, freeze and audio mix" hidden></progress>
         </div>
         <p>This makes a new local MP4 for the piece. Speed changes pitch. A still inserts silence without cutting the following scene. Original embedded subtitles and chapters are not copied to the new piece.</p>
       </details>
@@ -246,13 +287,20 @@
         </template>
       </details>
       <details id="audio-fx">
-        <summary>Audio cleanup on export</summary>
+        <summary>Master & audio cleanup</summary>
         <div>
+          <div id="master-peaks">Live peak · dBFS
+            L <meter aria-label="L dBFS" min="-60" max="0" value="-60"></meter>
+            R <meter aria-label="R dBFS" min="-60" max="0" value="-60"></meter>
+          </div>
+          <label>Master <input type="range" id="master-volume" min="0" max="200" value="100"><span id="master-volume-value"></span></label>
+          <label>Stereo pan <input type="range" id="master-pan" min="-100" max="100" value="0"><span id="master-pan-value"></span></label>
+          <label><input type="checkbox" id="master-limit"> Limiter (−1 dBFS)</label>
           <label><input type="checkbox" id="gate"> Reduce noise in pauses</label>
           <label><input type="checkbox" id="normalize"> Normalize peaks</label>
-          <label><input type="checkbox" id="duck"> Lower background automatically</label>
+          <label><input type="checkbox" id="duck"> Lower all background audio (also applies on top of keyframes)</label>
         </div>
-        <p>Uses the first original audio track. Loud sections lower the backing. Preview audio is unchanged.</p>
+        <p>Master affects the first output track including background audio. Turn on preview sound for live stereo peaks. Noise reduction, normalization and ducking are export only.</p>
       </details>
       <details id="grading">
         <summary>Video color</summary>
@@ -291,7 +339,7 @@
       </div>
     </fieldset>
     <div id="insets" hidden>
-      <p>Layers use the finished timeline. Later layers cover earlier ones, below text. Video layers stop at their end and have no sound.</p>
+      <p>Layers use the finished timeline. Upper tracks cover lower ones, below text. Choose Link audio in Mixer to include video sound.</p>
       <p>Add a keyframe, then move within the layer and adjust a slider to animate it. Keep current look removes all keyframes.</p>
       <p id="outside-inset" role="status" hidden>Layers starting at or after the end will be left out.</p>
       <template>
@@ -306,6 +354,10 @@
           <label>Rotation <input name="rotate" type="range" min="-360" max="360" value="0"><output></output></label>
           <label>Opacity <input name="opacity" type="range" min="0" max="100"><output></output></label>
           <button type="button">Delete</button>
+          <label>Blend <select name="blend"><option value="normal">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option><option value="overlay">Overlay</option></select></label>
+          <label>Mask <select name="shape"><option value="none">None</option><option value="oval">Oval</option><option value="diamond">Diamond</option></select></label>
+          <label>Bézier <select name="ease"><option value="linear">Linear</option><option value="smooth">Ease in-out</option><option value="smoother">Ease in-out (Quintic)</option><option value="in">Ease in</option><option value="out">Ease out</option></select></label>
+          <label>Motion <select name="motionPreset"><option value="">—</option><option value="zoom">Zoom</option><option value="slide">Slide in</option><option value="riseFade">Rise and fade</option><option value="fade">Fade</option></select></label>
           <label>Remove background color <select name="chroma"><option value="">Off</option><option value="green">Green</option><option value="blue">Blue</option></select></label>
           <div class="motion">
             <button type="button" class="key">Add keyframe</button>
@@ -326,12 +378,23 @@
           <label>Volume <input type="range" min="0" max="2" step="0.05"></label>
           <output></output>
           <button type="button">Delete</button>
+          <details class="gain-panel">
+            <summary></summary>
+            <small>Drag yellow points on the timeline. Dialogue detection requires background audio without keyframes.</small>
+            <button type="button" class="fade-ends"></button>
+            <button type="button" class="detect-voice">Detect dialogue · duck to 25%</button>
+            <label>Seconds into clip <input type="number" name="seconds" min="0" step="any" value="0" required></label>
+            <label>% of clip volume <input type="number" name="level" min="0" max="100" step="any" value="100" required></label>
+            <button type="button" class="save-key">Add / update</button>
+            <select aria-label="Go to keyframe"></select>
+            <button type="button" class="remove-key">Delete</button>
+          </details>
         </fieldset>
       </template>
     </div>
     </section>
     <div class="notes">
-      <p id="autosave-failed" role="alert" hidden>Autosave failed. Use Save project now to keep this edit.</p>
+      <p id="autosave-failed" role="alert" hidden>Autosave failed. Use Save project now to keep this edit. <button id="retry-save" type="button">Retry autosave</button></p>
       <p id="bound" hidden>This browser cannot encode this video, so cuts snap to the nearest keyframe. For frame-accurate cuts, use a browser and device with a compatible encoder.</p>
       <p id="converted" hidden></p>
       <p id="limits" hidden></p>

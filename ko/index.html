@@ -17,14 +17,14 @@
 <body>
 <a class="skip" href="#play">재생 도구로 건너뛰기</a>
 <header>
-  <p class="name">Seamcut</p>
+  <p class="name"><a href="../about/ko/">Seamcut</a></p>
   <button type="button" id="create-film" aria-haspopup="dialog">AI Studio</button>
   <button type="button" class="open other">새로 시작</button>
   <button type="button" id="load-project">프로젝트 열기</button>
   <button type="button" class="other" id="save-project" aria-keyshortcuts="Control+S Meta+S">프로젝트 저장</button>
   <span class="other" id="save-state"></span>
   <nav>
-    <button type="button" id="key-help" aria-haspopup="dialog" aria-keyshortcuts="?">단축키</button>
+    <button type="button" id="key-help" aria-haspopup="dialog" aria-keyshortcuts="?">작업공간·단축키</button>
     <a href="../" hreflang="en" lang="en">English</a></nav>
   <button type="button" id="save" class="main" disabled>영상 내보내기</button>
 </header>
@@ -34,7 +34,13 @@
   <button type="button" id="stop">중지</button>
 </div>
 <dialog id="key-dialog" aria-labelledby="key-title">
-  <h2 id="key-title">단축키</h2>
+  <h2 id="key-title">작업공간·단축키</h2>
+  <div class="desk-settings">
+    <label>속성 패널 너비 <select id="panel-width"><option value="auto">Auto</option><option value="20">20 rem</option><option value="24">24 rem</option><option value="28">28 rem</option></select></label>
+    <label>속성 패널 위치 <select id="dock"><option value="right">오른쪽</option><option value="left">왼쪽</option></select></label>
+    <label>분할 키 <select id="split-key"><option value="s">S</option><option value="b">B</option><option value="c">C</option></select></label>
+    <span role="status" id="desk-status"></span>
+  </div>
   <dl>
     <div><dt><kbd>Space</kbd> <kbd>K</kbd></dt><dd>재생 또는 일시정지</dd></div>
     <div><dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>5초 뒤로 또는 앞으로 이동</dd></div>
@@ -42,11 +48,12 @@
     <div><dt><kbd>I</kbd> <kbd>O</kbd></dt><dd>첫 프레임과 마지막 프레임을 모두 포함해 선택합니다. Esc로 선택을 해제합니다.</dd></div>
     <div><dt><kbd>G</kbd></dt><dd>시간으로 이동</dd></div>
     <div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>처음 또는 끝으로 이동</dd></div>
-    <div><dt><kbd>Enter</kbd> <kbd>S</kbd></dt><dd>여기서 자르기</dd></div>
+    <div><dt><kbd>Enter</kbd> <kbd id="split-hint">S</kbd></dt><dd>여기서 자르기</dd></div>
+    <div><dt><kbd>Ctrl/⌘ K</kbd> <kbd>⌘ B</kbd></dt><dd>여기서 자르기</dd></div>
     <div><dt><kbd>Enter</kbd></dt><dd>포커스된 조각의 시작으로 이동하거나 자막 글자를 편집합니다.</dd></div>
     <div><dt><kbd>Space</kbd></dt><dd>포커스된 조각을 빼거나 복원합니다.</dd></div>
-    <div><dt><kbd>Shift + Delete</kbd></dt><dd>본편 조각을 삭제하고 빈틈을 닫습니다. 보조 트랙은 완성본 시각을 유지합니다.</dd></div>
-    <div><dt><kbd>Alt</kbd></dt><dd>드래그 중 Alt를 누르면 스냅이 해제됩니다.</dd></div>
+    <div><dt><kbd>Shift + Delete</kbd></dt><dd>본편 조각을 삭제하고 빈틈을 닫습니다. 연결된 음성도 함께 삭제합니다. 다른 트랙은 위치를 유지합니다.</dd></div>
+    <div><dt><kbd>Alt</kbd></dt><dd>본편 컷·재생 헤드·클립 끝에 맞춥니다. Alt를 누르면 해제됩니다.</dd></div>
     <div><dt><kbd>Delete</kbd></dt><dd>선택한 조각을 빼거나 복원</dd></div>
     <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>확대, 축소, 전체 보기</dd></div>
     <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>S</kbd></dt><dd>프로젝트 저장</dd></div>
@@ -54,6 +61,11 @@
     <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></dt><dd>다시 실행</dd></div>
   </dl>
   <button type="button" id="close-keys" autofocus>닫기</button>
+</dialog>
+<dialog id="vp9-dialog" aria-labelledby="vp9-label">
+  <label id="vp9-label" for="vp9-progress">VP9 → MP4</label>
+  <progress id="vp9-progress" max="1" value="0"></progress>
+  <button type="button" id="vp9-stop">중지</button>
 </dialog>
 <dialog id="jump-dialog" aria-labelledby="jump-title">
   <form>
@@ -82,6 +94,8 @@
     <p>필요한 장면만 남기고, 여러 영상을 잇고, 자막을 넣으세요. 단순 자르기는 잘라낸 경계 부근만 다시 인코딩합니다.</p>
     <button type="button" class="open main">영상 열기</button>
     <p class="or">영상 파일을 이 화면에 끌어다 놓아도 됩니다.</p>
+    <button type="button" id="try-cut" disabled>예제 여기서 분할</button>
+    <p class="or">30초 실습 · 분할한 뒤 Delete로 뒤 조각을 빼고 영상을 내보내세요. Ctrl/⌘ Z로 취소할 수 있어요. 예제 편집은 임시입니다.</p>
     <div id="last" hidden>
       <p>지난번에 하던 작업: <span id="last-name"></span></p>
       <button type="button" id="go-on">이어서 하기</button>
@@ -103,19 +117,24 @@
         <button type="button" aria-keyshortcuts="ArrowRight" id="forward" aria-label="한 프레임 앞으로" title="한 프레임 앞으로"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
       </div>
       <button type="button" id="preview-sound" aria-pressed="false">미리보기 소리 켜기</button>
+    </div>
+    <div class="monitor-bar">
+      <strong>미리보기</strong>
       <select id="monitor-scale" aria-label="미리보기 배율"><option value="fit">화면 맞춤</option><option value="native">100%</option></select>
       <label><input id="safe" type="checkbox">안전 영역</label>
       <label><input id="direct" type="checkbox">자막·레이어 이동</label>
+      <button type="button" id="focus-edit" aria-pressed="false" aria-controls="drawer inspector"><svg viewBox="0 0 18 16" aria-hidden="true"><path d="M1 6V1h5m6 0h5v5m0 4v5h-5m-6 0H1v-5"/></svg>집중 편집</button>
     </div>
     <div class="tools">
-      <label title="드래그 중 Alt를 누르면 스냅이 해제됩니다."><input id="snap" type="checkbox" checked>스냅</label>
+      <strong>타임라인</strong>
+      <label title="본편 컷·재생 헤드·클립 끝에 맞춥니다. Alt를 누르면 해제됩니다."><input id="snap" type="checkbox" checked>스냅</label>
       <button type="button" id="cut" aria-keyshortcuts="Enter S">여기서 자르기 <kbd aria-hidden="true">S</kbd></button>
       <button type="button" id="range-toggle" aria-expanded="false" aria-controls="range-tools" title="첫 프레임과 마지막 프레임을 모두 포함해 선택합니다. Esc로 선택을 해제합니다.">구간 선택</button>
       <button type="button" id="undo" disabled>실행 취소</button>
       <button type="button" id="redo" disabled>다시 실행</button>
       <div id="piece" role="group" aria-label="이 조각" hidden>
         <button type="button" id="take"></button>
-        <button type="button" id="ripple" aria-keyshortcuts="Shift+Delete" title="본편 조각을 삭제하고 빈틈을 닫습니다. 보조 트랙은 완성본 시각을 유지합니다.">리플 삭제</button>
+        <button type="button" id="ripple" aria-keyshortcuts="Shift+Delete" title="본편 조각을 삭제하고 빈틈을 닫습니다. 연결된 음성도 함께 삭제합니다. 다른 트랙은 위치를 유지합니다.">리플 삭제</button>
         <button type="button" id="earlier">앞으로 옮기기</button>
         <button type="button" id="later">뒤로 옮기기</button>
       </div>
@@ -130,6 +149,18 @@
       <button type="button" id="range-remove" disabled>이 구간 제외</button>
       <button type="button" id="range-close" aria-keyshortcuts="Escape">선택 해제</button>
     </div>
+    <div id="track-tools">
+      <button type="button" id="new-video"></button><button type="button" id="new-audio"></button><button type="button" id="main-audio"></button>
+      <span id="split-sound" hidden>
+        <button type="button" id="j-cut"></button>
+        <label><input id="cut-seconds" type="number" min="0.01" step="0.01" value="0.50"> <span id="cut-unit"></span></label>
+        <button type="button" id="l-cut"></button>
+        <button type="button" id="crossfade"></button>
+      </span>
+      <details><summary>결과 시간 · 트랙 믹서</summary><div id="main-tone">A1</div><div id="meters"></div><div id="rack"></div></details>
+      <div id="empty-tracks"></div>
+    </div>
+    <button type="button" id="drop-video" class="drop-track"></button>
     <canvas id="wave" aria-hidden="true"></canvas>
     <div id="ribbon">
       <div id="lane" class="lane" role="group" aria-label="글자와 자막" hidden></div>
@@ -144,16 +175,19 @@
       </div>
       <div id="output-tracks" hidden>
         <div id="track-ruler" aria-hidden="true"></div>
+        <div id="output-main"></div>
         <div id="tracks" class="lane" role="group" aria-label="결과 시간" aria-describedby="track-help"></div>
       </div>
     </div>
-    <p id="track-help" hidden>결과 시간 · 막대를 끌어 옮기고 양끝을 끌어 자릅니다. 클릭하면 해당 시각으로 이동합니다. Alt + ← / →로 0.1초씩, Shift도 누르면 1초씩 옮깁니다.</p>
+    <button type="button" id="drop-audio" class="drop-track"></button>
+    <p id="track-help" hidden>결과 시간 · V1 조각을 다른 조각의 중앙 너머로 끌면 순서가 바뀝니다. 양끝을 끌면 재생선이나 레이어 경계에 붙습니다. Alt로 해제하고 롤링·슬립은 Shift 클릭으로 5프레임씩 조절하세요. V1을 클릭하면 완성본 시간으로 이동합니다. Enter로 해당 조각 시작점에 이동합니다. 영상 레이어를 선택하고 재생선에서 영상 분할을 누르세요. 오른쪽 조각은 새 영상 트랙으로 옮길 수 있습니다. 빈 곳을 끌어 범위를 선택하고 Ctrl 또는 ⌘ + D로 새 트랙에 복제합니다. Shift+클릭으로 여러 클립을 선택합니다. 복사한 클립은 재생 헤드 위치에 붙여넣습니다. 겹치지 않는 클립은 드래그하거나 트랙 번호를 선택해 한 줄에 놓을 수 있습니다. Alt를 누르면 스냅이 꺼집니다. 막대를 끌어 옮기고 양끝을 끌어 자릅니다. 클릭하면 해당 시각으로 이동합니다. Alt + ← / →로 0.1초씩, Shift도 누르면 1초씩 옮깁니다.</p>
 
     <details id="drawer" open>
       <summary>미디어 및 도구</summary>
       <div class="actions">
       <button type="button" id="add"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h12v14H3z M15 10l6-4v12l-6-4"/></svg>영상 추가</button>
       <button type="button" id="add-inset"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8l10-5 10 5-10 5z M2 12l10 5 10-5 M2 16l10 5 10-5"/></svg>이미지·영상 레이어 넣기</button>
+      <button id="proxy" type="button" data-mode="off" aria-pressed="false">미리보기 프록시</button>
       <h3>글자와 자막</h3>
       <button type="button" id="write"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7V4h16v3 M12 4v16 M8 20h8"/></svg>글자 넣기</button>
       <button type="button" id="subtitles"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 5h20v14H2z M6 11h3 M12 11h6 M6 15h7 M16 15h2"/></svg>자막 파일 넣기</button>
@@ -177,7 +211,7 @@
         <label>글꼴 <select id="letter-font"><option value="sans">고딕</option><option value="serif">명조</option><option value="mono">고정폭</option></select></label>
         <label>글자색 <input type="color" id="letter-color" value="#ffffff"></label>
         <label>배경 <select id="backdrop"><option value="outline">외곽선</option><option value="box">어두운 상자</option><option value="plain">없음</option></select></label>
-        <label>움직임 <select id="animation"><option value="none">없음</option><option value="fade">페이드</option><option value="rise">떠오르기</option></select></label>
+        <label>움직임 <select id="animation"><option value="none">없음</option><option value="fade">페이드</option><option value="rise">떠오르기</option><option value="words">단어별 강조</option></select></label>
         <label>길이(초) <input type="number" id="length" min="0.1" step="0.1"></label>
         <button type="button" id="erase">지우기</button>
         <button type="button" id="erase-file" aria-label="이 파일의 자막 모두 지우기" title="이 파일의 자막 모두 지우기" hidden>모두 지우기</button>
@@ -211,18 +245,25 @@
         </div>
       </details>
       <details id="retime">
-        <summary>조각별 배속·역재생·정지 화면</summary>
-        <fieldset id="time-actions" aria-label="조각별 배속·역재생·정지 화면">
+        <summary>조각별 배속·역재생·정지 화면·음성 믹스</summary>
+        <fieldset id="time-actions" aria-label="조각별 배속·역재생·정지 화면·음성 믹스">
           <label>재생선 위치에서 <select id="time-mode">
             <option value="half">0.5×</option><option value="fast">1.5×</option><option value="double">2×</option>
+            <option value="split">두 원음 독립 트랙으로 분리</option><option value="mix">두 음성 트랙 믹스</option>
             <option value="reverse">영상과 소리 역재생</option>
             <option value="hold1">정지 화면 삽입 1초</option><option value="hold2">정지 화면 삽입 2초</option><option value="hold5">정지 화면 삽입 5초</option>
           </select></label>
+          <span id="pair-levels" hidden>
+            <label>A1 <input type="number" min="0" max="100" required value="50">%</label>
+            <label>A2 <input type="number" min="0" max="100" required value="50">%</label>
+            <small>모노·스테레오 두 트랙. 분리는 1배속 원본에서 독립된 두 줄을 만들고 마스터 리미터를 켭니다. 믹스는 한 줄로 합칩니다. 합계 100% 초과 시 주의하세요.</small>
+            <strong role="status" hidden>합계가 100%를 넘습니다. 한 트랙으로 합칠 때 음량을 낮춰 주세요.</strong>
+          </span>
           <button type="button" id="apply-time">조각에 적용</button>
         </fieldset>
         <div>
           <button type="button" id="stop-time" hidden>중지</button>
-          <progress id="time-progress" max="1" value="0" aria-label="조각별 배속·역재생·정지 화면" hidden></progress>
+          <progress id="time-progress" max="1" value="0" aria-label="조각별 배속·역재생·정지 화면·음성 믹스" hidden></progress>
         </div>
         <p>이 조각만 기기에서 새 MP4로 만듭니다. 배속을 바꾸면 음높이도 달라집니다. 정지 화면에는 소리가 없고 다음 장면은 그대로 이어집니다. 새 조각에는 원본 내장 자막과 챕터가 제외됩니다.</p>
       </details>
@@ -246,13 +287,20 @@
         </template>
       </details>
       <details id="audio-fx">
-        <summary>저장할 때 소리 보정</summary>
+        <summary>마스터 및 소리 보정</summary>
         <div>
+          <div id="master-peaks">실시간 피크 · dBFS
+            L <meter aria-label="L dBFS" min="-60" max="0" value="-60"></meter>
+            R <meter aria-label="R dBFS" min="-60" max="0" value="-60"></meter>
+          </div>
+          <label>마스터 음량 <input type="range" id="master-volume" min="0" max="200" value="100"><span id="master-volume-value"></span></label>
+          <label>스테레오 패닝 <input type="range" id="master-pan" min="-100" max="100" value="0"><span id="master-pan-value"></span></label>
+          <label><input type="checkbox" id="master-limit"> 리미터 (−1 dBFS)</label>
           <label><input type="checkbox" id="gate"> 조용한 구간 잡음 줄이기</label>
           <label><input type="checkbox" id="normalize"> 최대 음량 맞추기</label>
-          <label><input type="checkbox" id="duck"> 배경음 자동으로 낮추기</label>
+          <label><input type="checkbox" id="duck"> 전체 배경음 자동 낮춤 (키프레임과 중복 적용)</label>
         </div>
-        <p>첫 번째 원음 트랙을 기준으로 합니다. 원음이 커지면 배경음을 낮춥니다. 미리듣기에는 적용되지 않습니다.</p>
+        <p>마스터는 배경음이 포함된 첫 번째 출력 트랙에 적용됩니다. 미리듣기를 켜면 좌우 피크가 표시됩니다. 잡음 줄이기·최대 음량 맞추기·배경음 자동 낮춤은 저장할 때만 적용됩니다.</p>
       </details>
       <details id="grading">
         <summary>영상 색 보정</summary>
@@ -291,7 +339,7 @@
       </div>
     </fieldset>
     <div id="insets" hidden>
-      <p>시각은 완성 영상 기준입니다. 나중에 넣은 레이어가 앞 레이어를 덮고 글자는 맨 위에 표시됩니다. 영상 레이어는 소리 없이 원래 길이까지만 재생됩니다.</p>
+      <p>시각은 완성 영상 기준입니다. 위쪽 트랙이 아래쪽을 덮고 글자가 맨 위에 표시됩니다. 영상 소리도 쓰려면 믹서에서 원음 연결을 누르세요.</p>
       <p>키프레임을 추가하고 레이어 안에서 재생선을 옮긴 뒤 슬라이더를 조절하면 움직임이 생깁니다. 현재 모습으로 고정하면 키프레임이 모두 사라집니다.</p>
       <p id="outside-inset" role="status" hidden>영상이 끝난 뒤 시작하는 레이어는 저장되지 않습니다.</p>
       <template>
@@ -306,6 +354,10 @@
           <label>회전 <input name="rotate" type="range" min="-360" max="360" value="0"><output></output></label>
           <label>불투명도 <input name="opacity" type="range" min="0" max="100"><output></output></label>
           <button type="button">지우기</button>
+          <label>합성 <select name="blend"><option value="normal">Normal</option><option value="multiply">Multiply</option><option value="screen">Screen</option><option value="overlay">Overlay</option></select></label>
+          <label>마스크 <select name="shape"><option value="none">없음</option><option value="oval">타원</option><option value="diamond">마름모</option></select></label>
+          <label>베지어 <select name="ease"><option value="linear">Linear</option><option value="smooth">Ease in-out</option><option value="smoother">Ease in-out (Quintic)</option><option value="in">Ease in</option><option value="out">Ease out</option></select></label>
+          <label>모션 <select name="motionPreset"><option value="">—</option><option value="zoom">확대</option><option value="slide">밀어 넣기</option><option value="riseFade">떠오르며 나타나기</option><option value="fade">페이드</option></select></label>
           <label>배경색 제거 <select name="chroma"><option value="">끄기</option><option value="green">녹색</option><option value="blue">파란색</option></select></label>
           <div class="motion">
             <button type="button" class="key">키프레임 추가</button>
@@ -326,12 +378,23 @@
           <label>소리 크기 <input type="range" min="0" max="2" step="0.05"></label>
           <output></output>
           <button type="button">지우기</button>
+          <details class="gain-panel">
+            <summary></summary>
+            <small>타임라인의 노란 점을 끌어 조절하세요. 대화 감지는 키프레임이 없는 배경음에만 적용됩니다.</small>
+            <button type="button" class="fade-ends"></button>
+            <button type="button" class="detect-voice">본편 대화 감지 · 25%로 낮추기</button>
+            <label>클립 시작부터(초) <input type="number" name="seconds" min="0" step="any" value="0" required></label>
+            <label>기본 음량 대비(%) <input type="number" name="level" min="0" max="100" step="any" value="100" required></label>
+            <button type="button" class="save-key">추가·갱신</button>
+            <select aria-label="키프레임으로 이동"></select>
+            <button type="button" class="remove-key">지우기</button>
+          </details>
         </fieldset>
       </template>
     </div>
     </section>
     <div class="notes">
-      <p id="autosave-failed" role="alert" hidden>자동 저장에 실패했습니다. 프로젝트 저장으로 현재 편집을 보관하세요.</p>
+      <p id="autosave-failed" role="alert" hidden>자동 저장에 실패했습니다. 프로젝트 저장으로 현재 편집을 보관하세요. <button id="retry-save" type="button">자동 저장 재시도</button></p>
       <p id="bound" hidden>이 브라우저에서는 이 영상을 다시 인코딩할 수 없어 가장 가까운 키프레임에서 자릅니다. 프레임 단위로 자르려면 이 형식을 인코딩할 수 있는 브라우저와 기기가 필요합니다.</p>
       <p id="converted" hidden></p>
       <p id="limits" hidden></p>
