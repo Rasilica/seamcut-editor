@@ -72,13 +72,48 @@ export function shortcuts(on: Commands) {
   document.getElementById('key-help')!.onclick = showHelp
   document.getElementById('close-keys')!.onclick = () => help.close()
   const keys: Record<string, () => void> = {
-    g: () => document.getElementById('clock')!.click(), s: on.cut, '?': showHelp, '0': () => document.getElementById('fit')!.click(),
+    g: () => document.getElementById('clock')!.click(), '?': showHelp, '0': () => document.getElementById('fit')!.click(),
     i: () => document.getElementById('mark-in')!.click(), o: () => document.getElementById('mark-out')!.click(),
     j: () => on.jump(-5), l: () => on.jump(5), k: on.play,
     home: () => on.jump(-Infinity), end: () => on.jump(Infinity),
     delete: on.toggle, backspace: on.toggle,
     '+': () => on.zoom(1), '=': () => on.zoom(1), '-': () => on.zoom(-1),
   }
+  const width = help.querySelector<HTMLSelectElement>('#panel-width')!
+  const dock = help.querySelector<HTMLSelectElement>('#dock')!
+  const split = help.querySelector<HTMLSelectElement>('#split-key')!
+  const label = help.querySelector<HTMLElement>('#desk-status')!
+  const key = 'seamcut.desk.v1'
+  const warning = document.documentElement.lang === 'ko' ? '브라우저 설정 저장소를 사용할 수 없습니다.' : 'Browser preferences unavailable.'
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? '{}')
+    if (['20','24','28'].includes(saved?.width)) width.value = saved.width
+    if (saved?.dock === 'left') dock.value = 'left'
+    if (saved?.split === 'b' || saved?.split === 'c') split.value = saved.split
+    if (saved?.focus === true) document.getElementById('focus-edit')!.setAttribute('aria-pressed','true')
+    if (saved?.collapsed === true) document.querySelector<HTMLDetailsElement>('#drawer')!.open = false
+  } catch { label.textContent = warning }
+  const drawer = document.querySelector<HTMLDetailsElement>('#drawer')!
+  const focus = document.getElementById('focus-edit')!
+  function updateDesk() {
+    document.body.style.setProperty('--desk-width',width.value==='auto'?'':width.value+'rem')
+    document.body.dataset.dock = dock.value
+    const letter = split.value.toUpperCase()
+    document.querySelector('#cut kbd')!.textContent = document.getElementById('split-hint')!.textContent = letter
+    document.getElementById('cut')!.setAttribute('aria-keyshortcuts','Enter '+letter)
+  }
+  function storeDesk() {
+    updateDesk()
+    try {
+      localStorage.setItem(key, JSON.stringify({width:width.value,dock:dock.value,split:split.value,
+        focus:focus.getAttribute('aria-pressed')==='true',collapsed:!drawer.open}))
+      label.textContent = ''
+    } catch { label.textContent = warning }
+  }
+  updateDesk()
+  width.onchange = dock.onchange = split.onchange = storeDesk
+  drawer.addEventListener('toggle',storeDesk)
+  focus.addEventListener('click',storeDesk)
   addEventListener('keydown', event => {
     if (event.defaultPrevented || document.querySelector('dialog[open]') || isWriting(event.target) || event.isComposing || event.keyCode === 229) return
     if (event.target instanceof HTMLElement && event.target.isContentEditable) return
@@ -110,7 +145,7 @@ export function shortcuts(on: Commands) {
     }
     const control = target?.closest('button, a, summary')
     const act = direction ? () => event.altKey ? on.move(direction) : on.step(direction, event.shiftKey)
-      : control ? undefined : event.shiftKey && key === 'delete' ? on.ripple : event.key === ' ' ? on.play : event.key === 'Enter' ? on.cut : keys[key]
+      : control ? undefined : event.shiftKey && key === 'delete' ? on.ripple : event.key === ' ' ? on.play : event.key === 'Enter' || key === split.value ? on.cut : keys[key]
     if (!act) return
     event.preventDefault()
     if (event.repeat && (key === 'i' || key === 'o' || act === on.play || act === on.cut || act === on.toggle || act === on.ripple)) return

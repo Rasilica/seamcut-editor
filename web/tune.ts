@@ -18,6 +18,7 @@ export interface Shown {
   /** Whether pictures can be changed, and whether sound can. */
   readonly canDraw: boolean
   readonly canTune: boolean
+  readonly detached: boolean
 }
 
 export interface OnTune {
@@ -77,7 +78,7 @@ export class Tune {
     this.end.options[1]!.disabled = !canDraw
     this.endLength.value = String(end ?? USUAL_LENGTH)
     this.endLength.hidden = !end
-    this.volume.disabled = this.mute.disabled = !canTune
+    this.volume.disabled = this.mute.disabled = !canTune || next.detached
     this.volume.value = String(volume)
     this.volume.setAttribute('aria-valuetext', percent(volume))
     element('loudness').textContent = percent(volume)

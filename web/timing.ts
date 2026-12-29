@@ -74,3 +74,24 @@ export function adjustTime(layer: Timing, length: number, side: Side | null, tim
   const latest = duration >= end || at + duration > end ? end - .01 : end - duration
   return { at: clamp(time, 0, round(latest)), duration, offset }
 }
+
+// Match sourceTime: the incoming part owns the overlap, even across merged cuts.
+export function outputRow(edit: Edit, plan: Plan, speed: number) {
+  return plan.flatMap((part, i) => {
+    const limit = plan[i + 1]?.at ?? Infinity
+    return part.ids.flatMap(id => {
+      const index = indexOfId(edit, id)
+      const piece = edit[index]!
+      const at = part.at + (piece.from - part.from)
+      const end = Math.min(limit, part.at + (piece.to - part.from))
+      return end > at ? [{index, at: at / speed, end: end / speed}] : []
+    })
+  })
+}
+
+export function dropTarget(row: ReturnType<typeof outputRow>, index: number, time: number) {
+  const before = row.find(c => c.index < index && time < (c.at + c.end) / 2)
+  if (before) return {index: before.index, line: before.at}
+  const after = row.findLast(c => c.index > index && time >= (c.at + c.end) / 2)
+  if (after) return {index: after.index, line: after.end}
+}

@@ -1,3 +1,8 @@
+import {mainTone} from './stage.ts'
+import type {EQ} from './tone.ts'
+import {tonePanel} from './tone-panel.ts'
+import { previewMaster } from './live-mix.ts'
+import { neutral, masterActive } from './master.ts'
 import { automatic, exporting, type OutputSettings, changed, framing, original, type View } from 'seamcut/editor'
 import { Grading } from './grade.ts'
 import type { Video } from './video.ts'
@@ -6,6 +11,11 @@ const field = (id: string) => document.getElementById(id) as HTMLInputElement | 
 
 export class Framing {
   private view = original
+  private readonly eq = tonePanel(document.getElementById('main-tone')!, eq => this.setTone(eq))
+  private readonly setTone: (eq?: EQ)=>void
+  private readonly master = field('master-volume') as HTMLInputElement
+  private readonly pan = field('master-pan') as HTMLInputElement
+  private readonly limiter = field('master-limit') as HTMLInputElement
   private readonly grading: Grading
   private readonly audio = (['gate', 'normalize', 'duck'] as const).map(key => ({ key, box: document.getElementById(key) as HTMLInputElement }))
   private readonly picture = document.getElementById('picture')!
@@ -17,7 +27,24 @@ export class Framing {
     zoom: field('magnify'), x: field('pan-x'), y: field('pan-y'),
   }
 
-  constructor(change: (view: View, key?: string) => void) {
+  constructor(change: (view: View, key?: string) => void, mix: (view: View) => void) {
+    this.setTone = eq => {
+      const audio={gate:false,normalize:false,duck:false,...this.view.audio,eq}
+      if (!eq) delete audio.eq
+      mix({...this.view,audio})
+    }
+    if (!window.AudioWorkletNode || !window.isSecureContext) {
+      document.getElementById('master-peaks')!.textContent = document.documentElement.lang === 'ko'
+        ? '이 환경에서는 마스터가 저장할 때만 적용됩니다. 실시간 미리보기는 HTTPS 또는 localhost를 사용하세요.'
+        : 'Export-only master here. Use HTTPS or localhost with AudioWorklet for live preview.'
+    }
+    for (const input of [this.master, this.pan, this.limiter]) input.onchange = () => {
+      const master = { volume: +this.master.value / 100, pan: +this.pan.value / 100, limiter: this.limiter.checked }
+      const { gate = false, normalize = false, duck = false } = this.view.audio ?? {}
+      const audio = { ...this.view.audio,gate, normalize, duck, master: masterActive(master) ? master : undefined }
+      if (!audio.master) delete audio.master
+      mix({ ...this.view, audio })
+    }
     for (const { key, box } of this.audio) box.onchange = () => {
       const audio = this.view.audio ?? { gate: false, normalize: false, duck: false }
       change({ ...this.view, audio: { ...audio, [key]: box.checked } })
@@ -44,6 +71,27 @@ export class Framing {
 
   show(view: View, video: Video): void {
     this.view = view
+    const audio: View['audio'] & { master?: typeof neutral; eq?:EQ } | undefined = view.audio
+    const { volume, pan, limiter } = audio?.master ?? neutral
+    this.eq(audio?.eq)
+    mainTone(audio?.eq)
+    previewMaster(audio?.master ?? neutral)
+    this.master.value = String(Math.round(volume * 100))
+    this.pan.value = String(Math.round(pan * 100))
+    this.limiter.checked = limiter
+    for (const input of [this.master, this.pan]) {
+      const update = () => {
+        const label = input === this.master ? input.value + '%' :
+          (+input.value < 0 ? 'L ' : +input.value > 0 ? 'R ' : '') + Math.abs(+input.value)
+        input.setAttribute('aria-valuetext', label)
+        document.getElementById(input.id + '-value')!.textContent = label
+      }
+      input.oninput = () => {
+        update()
+        previewMaster({ volume: +this.master.value / 100, pan: +this.pan.value / 100, limiter: this.limiter.checked })
+      }
+      update()
+    }
     this.grading.show(view.grade)
     for (const { key, box } of this.audio) box.checked = !!view.audio?.[key]
     const { width, height, crop, w, h } = framing(video.width, video.height, view)

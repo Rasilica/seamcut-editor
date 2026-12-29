@@ -19,7 +19,7 @@ type WithHandle = DataTransferItem & { getAsFileSystemHandle?(): Promise<FileSys
 const samples = new WeakMap<File, string>()
 export const sampleOf = (file: File) => samples.get(file)
 
-async function identify(file: File): Promise<File> {
+export async function identify(file: File): Promise<File> {
   if (samples.has(file)) return file
   const block = 4096
   const middle = Math.floor((file.size - block) / 2)
@@ -130,5 +130,17 @@ export async function reopen(handle: WithPermission): Promise<Chosen | null> {
   } catch (error) {
     console.warn(error) // It was moved or deleted.
     return null
+  }
+}
+
+export function bindDrop(zone:HTMLElement, add:(files:File[])=>void) {
+  zone.ondragover=e=>{e.preventDefault();zone.classList.add('over')}
+  zone.ondragleave=()=>zone.classList.remove('over')
+  zone.ondrop=e=>{
+    e.preventDefault()
+    e.stopPropagation()
+    document.body.classList.remove('dropping')
+    zone.classList.remove('over')
+    if (e.dataTransfer?.files.length) add([...e.dataTransfer.files])
   }
 }

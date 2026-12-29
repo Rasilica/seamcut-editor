@@ -1,5 +1,5 @@
 // What the words at the needle say, where and how large they are, and how they get into the video.
-import { PLACES, SIZES } from 'seamcut/editor'
+import { checkStyle, PLACES, SIZES } from 'seamcut/editor'
 import type { Style, Words } from './words.ts'
 
 export interface OnWrite {
@@ -33,6 +33,31 @@ export class Write {
   private readonly length = element<HTMLInputElement>('length')
 
   constructor(on: OnWrite) {
+    const ko=document.documentElement.lang==='ko'
+    const status=document.createElement('span')
+    status.role='status'
+    const storage='seamcut.caption.style.v1'
+    const fields={place:this.place,size:this.size,font:this.font,color:this.color,backdrop:this.backdrop,animation:this.animation}
+    for(const save of [true,false]){
+      const button=document.createElement('button')
+      button.type='button'
+      button.textContent=save?(ko?'스타일 저장':'Save style'):(ko?'스타일 적용':'Apply style')
+      button.onclick=()=>{
+        try{
+          if(save) localStorage.setItem(storage,JSON.stringify(Object.fromEntries(Object.entries(fields).map(([key,input])=>[key,input.value]))))
+          else{
+            const saved=JSON.parse(localStorage.getItem(storage)??'null')
+            const style=Object.fromEntries(Object.keys(fields).map(k=>[k,saved[k]]))
+            if(!Object.values(style).every(v=>typeof v==='string')) throw Error()
+            checkStyle({...style,from:0,to:1,text:''})
+            on.restyle(style)
+          }
+          status.textContent=save?(ko?'저장됨':'Saved'):(ko?'적용됨':'Applied')
+        }catch{status.textContent=ko?'저장된 스타일과 브라우저 저장 권한을 확인하세요.':'Check saved style and browser storage.'}
+      }
+      this.all.append(button)
+    }
+    this.all.append(status)
     this.text.oninput = () => on.reword({ text: this.text.value })
     this.place.onchange = () => on.restyle({ place: PLACES.find(place => place === this.place.value) })
     this.size.onchange = () => on.restyle({ size: this.size.value as keyof typeof SIZES })

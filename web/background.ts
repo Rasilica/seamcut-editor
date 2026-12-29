@@ -1,13 +1,17 @@
+import { showGain } from './gain-panel.ts'
+import { gainAt, type GainKey } from './automation.ts'
 import { ALL_FORMATS, BlobSource, Input } from 'mediabunny'
 import { audioOf, type Background } from 'seamcut/editor'
-import { lengths } from './timing.ts'
-import { ask } from './files.ts'
+export const soundLengths = new WeakMap<File, number>()
+import { bindDrop, ask, identify } from './files.ts'
+import { soloing, trimmed } from './mix.ts'
 import { Gains } from './gains.ts'
 
-export type Layer = Background & { readonly file: File; readonly locked?: boolean; readonly off?: boolean }
+export type Layer = Background & { readonly file: File; readonly locked?: boolean; readonly off?: boolean; readonly group?: number; readonly row?: number; readonly link?: number; readonly eq?:import('./tone.ts').EQ; readonly mixGain?:number; readonly gainKeys?: readonly GainKey[]; readonly stemId?:number; readonly skipped?:boolean; readonly mainId?: number; readonly solo?: boolean }
 type Layers = readonly Layer[]
 
 interface Editor {
+  detect(layer:Layer,current:()=>boolean):Promise<readonly GainKey[]>
   current(): object
   time(): number
   pause(): void
@@ -22,7 +26,7 @@ export async function measureAudio(file: File): Promise<void> {
     const track = await audioOf(input)
     const length = await track.computeDuration() - Math.max(0, await track.getFirstTimestamp())
     if (!Number.isFinite(length) || length <= 0) throw new Error('Empty audio')
-    lengths.set(file, length)
+    soundLengths.set(file, length)
   } finally {
     input.dispose()
   }
@@ -42,17 +46,18 @@ export class BackgroundPanel {
   constructor(editor: Editor) {
     this.editor = editor
     const button = document.getElementById('add-audio') as HTMLButtonElement
-    button.onclick = async () => {
+    const insert = async (dropped?: File[]) => {
+      if (button.disabled) return
       editor.pause()
       const before = editor.current()
       const at = Math.round(editor.time() * 100) / 100
       button.disabled = true
       try {
-        const files = await ask(document.getElementById('audio-file') as HTMLInputElement)
+        const files = dropped ? await Promise.all(dropped.map(identify)) : await ask(document.getElementById('audio-file') as HTMLInputElement)
         for (const file of files) await measureAudio(file)
         if (!files.length) return
         if (editor.current() !== before) return editor.tell(editor.text.timelineChanged!)
-        editor.change([...this.layers, ...files.map(file => ({ file, at, volume: 0.3 }))])
+        editor.change([...this.layers, ...files.map(file => ({ file, at, duration:soundLengths.get(file)!, volume: 0.3 }))])
         editor.tell('')
       } catch {
         if (before === editor.current()) editor.tell(editor.text.audioFailed!)
@@ -60,6 +65,8 @@ export class BackgroundPanel {
         button.disabled = false
       }
     }
+    button.onclick = () => insert()
+    bindDrop(document.getElementById('drop-audio')!, files => void insert(files))
   }
 
   show(layers: Layers, end: number): void {
@@ -67,6 +74,7 @@ export class BackgroundPanel {
     if (layers === this.layers) return
     const rebuild = layers.length !== this.layers.length || layers.some(({ file }, i) => this.layers[i]?.file !== file)
     this.layers = layers
+    this.players.forEach((p,i)=>this.gains.tone(p,layers[i]?.eq))
     this.panel.hidden = !layers.length
     if (rebuild) {
       this.clear()
@@ -74,6 +82,30 @@ export class BackgroundPanel {
       layers.forEach(({ file }, i) => this.addRow(file, i))
     }
     this.panel.querySelectorAll('fieldset').forEach((row, i) => {
+      showGain(row,layers[i]!,gainKeys=>this.editor.change(this.layers.with(i,{...this.layers[i]!,gainKeys})))
+      const layer=layers[i]!
+      const button=row.querySelector<HTMLButtonElement>('.detect-voice')!
+      button.disabled=!!layer.gainKeys?.length || layer.mainId!==undefined
+      button.onclick=async()=>{
+        const ko=document.documentElement.lang==='ko'
+        const before=this.editor.current()
+        const current=()=>before===this.editor.current() && row.isConnected
+        this.editor.pause()
+        button.disabled=true
+        this.editor.tell(ko?'본편 대화 분석 중…':'Detecting dialogue…')
+        try {
+          const duration=layer.duration ?? soundLengths.get(layer.file)!-(layer.offset??0)
+          const gainKeys=await this.editor.detect({...layer,duration},current)
+          if(!current()) return this.editor.tell(this.editor.text.timelineChanged!)
+          if(!gainKeys.length) return this.editor.tell(ko?'대화를 찾지 못했습니다.':'No dialogue detected.')
+          this.editor.change(this.layers.with(i,{...layer,gainKeys}))
+          this.editor.tell(ko?'대화 구간을 25%로 낮췄습니다.':'Dialogue sections lowered to 25%.')
+        } catch(error) {
+          if(current()) this.editor.tell(error instanceof Error?error.message:this.editor.text.audioFailed!)
+        } finally {
+          if(this.layers[i]===layer) button.disabled=false
+        }
+      }
       row.disabled = !!layers[i]!.locked
       row.querySelector<HTMLInputElement>('[name=locked]')!.checked = row.disabled
       row.querySelector<HTMLInputElement>('[name=off]')!.checked = !!layers[i]!.off
@@ -115,10 +147,12 @@ export class BackgroundPanel {
   start(): void {
     if (this.muted || !this.layers.length) return
     if (!this.players.length) {
-      this.players = this.layers.map(({ file, volume }) => {
+      this.players = this.layers.map(layer => {
+        const {file}=layer
         const player = new Audio(URL.createObjectURL(file))
         player.muted = true
-        this.gains.set(player, volume)
+        this.gains.tone(player,layer.eq)
+        this.gains.set(player, trimmed(layer))
         return player
       })
     }
@@ -131,14 +165,16 @@ export class BackgroundPanel {
 
   follow(time: number): void {
     if (this.muted || !this.ready) return
+    const solo = soloing(this.layers)
     this.players.forEach((player, i) => {
-      const { at, volume, offset: start = 0, duration = Infinity } = this.layers[i]!
+      const volume=trimmed(this.layers[i]!)
+      const { at, offset: start = 0, duration = Infinity } = this.layers[i]!
       const offset = time - at + start
-      if (this.layers[i]!.off || !volume || time < at || time >= at + duration || offset >= player.duration) {
+      if (this.layers[i]!.skipped || (solo && !this.layers[i]!.solo) || this.layers[i]!.off || !volume || time < at || time >= at + duration || offset >= player.duration) {
         player.muted = true
         return player.pause()
       }
-      this.gains.set(player, volume)
+      this.gains.set(player, volume * gainAt(this.layers[i]!.gainKeys,offset))
       if (Math.abs(player.currentTime - offset) > 0.1) player.currentTime = offset
       if (!player.paused) return
       player.muted = false

@@ -68,3 +68,8 @@ for (const id of ['pieces', 'strip']) {
   area.addEventListener('pointerdown', () => reveal(clip))
   area.addEventListener('focusin', () => reveal(clip))
 }
+
+const focusEdit = document.getElementById('focus-edit')!
+focusEdit.onclick = () => {
+  focusEdit.setAttribute('aria-pressed', String(focusEdit.getAttribute('aria-pressed') !== 'true'))
+}

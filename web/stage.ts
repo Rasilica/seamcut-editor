@@ -1,3 +1,5 @@
+const mainGains=new Gains()
+export function mainTone(eq?:import("./tone.ts").EQ){mainGains.all(eq)}
 // Plays the pieces one after the other. Two players take turns: while one plays, the other one already
 // waits at the beginning of the next part, or comes in over it.
 import { onScreenAt, pictureLevel, soundLevel } from 'seamcut/editor'
@@ -172,7 +174,7 @@ export class Stage {
   /** Whether the player of the next part is shown over the other one already. */
   private isBlending = false
   private incomingSelected = false
-  private readonly gains = new Gains()
+  private readonly gains = mainGains
   /** Counts up whenever something else is to be played, so that what is still waiting gives up. */
   private turn = 0
 
@@ -189,6 +191,7 @@ export class Stage {
   }
 
   mute(muted: boolean): void {
+    if (!muted && this.front.video.muted) this.tune()
     this.front.video.muted = this.back.video.muted = muted
     this.gains.mute(muted)
   }
@@ -253,7 +256,7 @@ export class Stage {
     }
     this.isUnlocked = true
     this.isPlaying = true
-    this.tune()
+    if (!this.front.video.muted) this.tune()
     this.id = piece.id
     this.playing.onChange(true)
     const { video } = this.front
@@ -283,7 +286,6 @@ export class Stage {
 
   /** Has to be called when a click or a key makes the video louder or quieter while it plays. */
   tune(): void {
-    if (!this.isPlaying || this.playing.plan().every(({ volume, soundIn, soundOut }) => volume === 1 && !soundIn && !soundOut)) return
     this.gains.open([this.front.video, this.back.video]).catch(this.playing.onError)
   }
 

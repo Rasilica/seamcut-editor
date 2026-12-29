@@ -1,3 +1,5 @@
+import {looks} from './looks.ts'
+import type {Looks} from './studio-tools.ts'
 import { matrix, neutral, type Grade } from 'seamcut/editor'
 
 const presets: Record<string, Grade> = {
@@ -13,9 +15,11 @@ const slider = (key: keyof Grade) => document.getElementById(key) as HTMLInputEl
 export class Grading {
   private readonly preset = document.getElementById('preset') as HTMLSelectElement
   private readonly reset = document.getElementById('reset-grade') as HTMLButtonElement
-  private grade = neutral
+  private grade:Grade & {look?:Looks} = neutral
+  private readonly showLook:ReturnType<typeof looks>
 
   constructor(change: (grade: Grade, key?: string) => void) {
+    this.showLook=looks(look=>{const value={...this.grade,look};change(value)})
     this.reset.onclick = () => change(neutral)
     this.preset.onchange = () => change(presets[this.preset.value]!)
     for (const key of keys) {
@@ -26,11 +30,12 @@ export class Grading {
 
   show(grade = neutral): void {
     this.grade = grade
+    this.showLook(this.grade.look)
     const colors = matrix(grade)
     if (colors) document.getElementById('tint')!.setAttribute('values', colors.join(' '))
     document.getElementById('players')!.classList.toggle('graded', !!colors)
     this.reset.disabled = !colors
-    this.preset.value = Object.keys(presets).find(name => keys.every(key => presets[name]![key] === grade[key])) ?? 'custom'
+    this.preset.value = this.grade.look ? "custom" : Object.keys(presets).find(name => keys.every(key => presets[name]![key] === grade[key])) ?? 'custom'
     for (const key of keys) {
       const input = slider(key)
       input.value = String(grade[key])

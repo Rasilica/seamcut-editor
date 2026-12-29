@@ -1,10 +1,20 @@
-import { active, changed, checked, isPlain, original, trackOf } from 'seamcut/editor'
+import { follow } from './follow.ts'
+import { originals } from './stems.ts'
+import { neutral } from './master.ts'
+import { prepareVP9 } from './vp9.ts'
+import { previewProxy } from './proxy.ts'
+import {rollSlip} from './studio-tools.ts'
+import {meters} from './meters.ts'
+import { count } from './metrics.ts'
+import { soundLevel, active, changed, checked, isPlain, original, trackOf } from 'seamcut/editor'
 import { sourceTime, whereIs } from './timing.ts'
 import type { Inset } from 'seamcut-compose'
 import { Regions } from './regions.ts'
 import { Insets } from './insets.ts'
 import { exportResult, inspectClip, showAutosave, ripple, saving, startExport, status, tell } from './studio.ts'
 import { Framing } from './frame.ts'
+import { mainAudio } from './main-audio.ts'
+import { dialogue } from './duck.ts'
 import { BackgroundPanel, type Layer } from './background.ts'
 import { splitFilm } from './board.ts'
 import { bindAI } from './ai.ts'
@@ -19,6 +29,8 @@ import type { Picture } from './film.ts'
 import { projects, offerToGoOn, onLeave } from './projects.ts'
 import { fits } from './project.ts'
 import { keep, restore, snapshot, type Kept, type Work } from './keep.ts'
+import { validRows, syncPair, soloing, audible } from './mix.ts'
+import { mixer } from './rack.ts'
 import { Tracks, measureTracks } from './tracks.ts'
 import { Lane } from './lane.ts'
 import { foresee, UNKNOWN, whileCurrent } from './outcome.ts'
@@ -130,26 +142,60 @@ const list = new List(element('pieces'), {
   move: movePiece,
   point: (id, isPointed) => strip.point(id, isPointed),
 })
+function commitEdit(next:Work,key?:string|null,added:readonly Layer[]=[]){
+  const before=work.now
+  const layers=next.background
+  const linked=layers.some(a=>a.stemId!==undefined)
+  const synced=linked && next.view.speed!==1 ? null : follow(before.edit,next.edit,layers,added)
+  if(!synced || (before.edit===next.edit && synced.some((a,i)=>a.stemId!==undefined &&
+    (Math.abs(a.at-layers[i]!.at)>1e-7 || a.duration!==layers[i]!.duration || a.offset!==(layers[i]!.offset??0))))){
+    settle(now)
+    tell(document.documentElement.lang==='ko' ? '본편 연결 음성의 잠금·겹침·트랙 한도를 확인하세요. 별도 이동이나 배속 변경은 본편 연결을 해제하세요.'
+      : 'Check linked audio locks, overlaps and track limits. Unlink before moving audio separately or changing speed.')
+    return false
+  }
+  work=put(work,{...next,background:before.edit===next.edit ? layers : synced},key)
+  return true
+}
+
 function adjust(settings: Partial<Work>, key?: string): void {
   stage.pause()
-  work = put(work, { ...work.now, ...settings }, key)
+  const media = syncPair(work.now,settings)
+  if (!validRows(media.insets) || !validRows(media.background)) {
+    tell(document.documentElement.lang === 'ko' ? '같은 트랙의 클립과 겹칩니다.' : 'Clips on the same track cannot overlap.')
+    settle(now)
+    return
+  }
+  if(!commitEdit({ ...work.now, ...settings, ...media }, key)) return
   settle(now)
 }
-const framing = new Framing((view, key) => adjust({ view: checked(view) }, key))
+const framing = new Framing((view, key) => adjust({ view: checked(view) }, key), view => {
+  if(!commitEdit({ ...work.now, view: checked(view) })) return
+  settle(now)
+})
 const controls = { tell, text: text.page, current: () => work.now, pause: () => stage.pause(), time: () => finishedTime(edit(), plan, now) / work.now.view.speed }
 timeTools({
   ...controls, time: () => now, videos: () => videos, refresh,
-  apply: (video, { edit, words, index }) => {
-    videos = [...videos, video]
-    work = put(work, { ...work.now, edit, words })
+  start: index => finishedTime(edit(),plan,startOf(edit(),index)),
+  apply: (video, { edit, words, index }, layers) => {
+    const {view,background}=work.now
+    const audio: typeof view.audio & {master?:typeof neutral} = {gate:false,normalize:false,duck:false,...view.audio}
+    const protectedAudio={...audio,master:{...(audio.master??neutral),limiter:true}}
+    if(!commitEdit({ ...work.now, edit, words, ...(layers.length && {
+      background:[...background,...layers],view:{...view,audio:protectedAudio}
+    }) },null,layers)) return false
+    videos = [...videos,video]
     settle(startOf(edit, index))
+    return true
   },
 })
-const background = new BackgroundPanel({ ...controls, change: (background, key) => adjust({ background }, key) })
+const background = new BackgroundPanel({ ...controls,
+  detect: (layer,current) => dialogue(layer,plan,videoOf,work.now.view.speed,current),
+  change: (background, key) => adjust({ background }, key) })
 const stage = new Stage(element('players'), {
   edit,
   plan: () => plan,
-  fileOf: piece => videoOf(piece).file,
+  fileOf: piece => proxy.file(videoOf(piece)),
   onTime: (index, time) => {
     const piece = edit()[index]!
     now = startOf(edit(), index) + Math.max(0, time - piece.from)
@@ -171,11 +217,59 @@ const stage = new Stage(element('players'), {
   },
   onError: describe,
 })
+const proxy = previewProxy(() => videoOf(edit()[here()]!), () => stage.close(), () => void goTo(now), tell)
 const overlay = new Overlay(element('picture'))
 const regions = new Regions((view, key) => adjust({ view: checked(view) }, key))
 const insets = new Insets({ ...controls, seek: t => goTo(sourceTime(edit(), plan, t * work.now.view.speed)), change: (insets, key) => adjust({ insets }, key) })
 const tune = new Tune(text.tune, { alter: alterHere })
-const tracks = new Tracks({ ...controls, change: adjust, seek: time => void goTo(time) })
+const levels=meters(background=>{
+  work=put(work,{...work.now,background})
+  settle(now)
+})
+for(const mode of ['roll','slip']) for(const dir of [-1,1]){
+  const control=document.createElement('button')
+  const ko=document.documentElement.lang==='ko'
+  control.textContent=(mode==='roll'?(ko?'롤링':'Roll'):(ko?'슬립':'Slip'))+(dir<0?' −1f':' +1f')
+  control.type='button'
+  control.title=ko?'Shift 클릭으로 5프레임 조절':'Shift-click to adjust 5 frames'
+  control.onclick=event=>{
+    stage.pause()
+    const i=here(), piece=edit()[i]!
+    const {length,pictureLength}=videoOf(piece)
+    const next=rollSlip(edit(),i,dir*pictureLength*(event.shiftKey?5:1),mode==='roll',length,pictureLength)
+    const detached=work.now.background.some(a=>a.mainId!==undefined && [piece.id,mode==='roll'?edit()[i+1]?.id:null].includes(a.mainId))
+    if(next===edit() || detached || !known.isFree) return tell(ko?'소스 여유와 분리된 음성, 정밀 편집 지원을 확인하세요.':'Check handles, detached audio and precise editing support.')
+    change(next,now)
+    if(edit()===next){
+      const range=(p:typeof piece)=>clock(p.from,3)+' – '+clock(p.to,3)
+      tell(control.textContent!.split(' ')[0]+' '+range(piece)+' → '+range(next[i]!))
+    }
+  }
+  element('track-tools').append(control)
+}
+const mixerPanel=element('meters').closest('details')!
+function showLevels(){
+  if(!mixerPanel.open) return
+  const time=controls.time()
+  levels.follow(time,()=>{
+    const at=time*work.now.view.speed
+    let level=0
+    for(const part of plan){
+      if(part.at>at) break
+      const elapsed=at-part.at
+      if(elapsed<part.to-part.from)
+        level+=(videoOf(part).loudness?.at(part.from+elapsed)??0)*soundLevel(part,elapsed)
+    }
+    return level
+  })
+}
+mixerPanel.addEventListener('toggle',showLevels)
+const rack = mixer({ ...controls, change: adjust })
+const tracks = new Tracks({
+  ...controls, change: adjust, seek: time => void goTo(time),
+  move: movePiece, limit: (index, side, time) => trimmed(index, side, time),
+  trim: (index, side, time) => void setEnd(index, side, time).catch(describe),
+})
 const lane = new Lane<Bar>(element('lane'), {
   needle: () => now, info: bar => bar.words,
   labelOf: ({ words, at, length }) => text.words.bar(words.text, clock(at, DIGITS), clock(at + length, DIGITS)),
@@ -225,7 +319,13 @@ async function openAll(chosen: readonly Chosen[], tellAll = tell): Promise<Video
     tellAll(text.opening(one.file.name))
     const say = (problem: string) => problems.push(chosen.length > 1 ? `${one.file.name}: ${problem}` : problem)
     try {
-      const video = await openVideo(one, refresh)
+      const video = await openVideo(one, refresh).catch(async error => {
+        if (!(error instanceof CannotCut) || error.codec !== 'vp9') throw error
+        const prepared = await prepareVP9(one, tellAll)
+        if (!prepared) return undefined
+        return openVideo(prepared, refresh)
+      })
+      if (video === undefined) continue
       if (video) opened.push(video)
       else say(text.failures.play(''))
     } catch (error) {
@@ -238,6 +338,7 @@ async function openAll(chosen: readonly Chosen[], tellAll = tell): Promise<Video
 
 function closeProject(): void {
   stage.close()
+  proxy.clear()
   closeVideos(videos)
   outcome = Promise.resolve(UNKNOWN)
   known = UNKNOWN
@@ -249,6 +350,8 @@ function begin(opened: readonly Video[], edit: Edit, words: AllWords = [], backg
   closeProject()
   videos = opened
   now = 0
+  rack.reset()
+  tracks.reset()
   work = startWith({ edit, words, background, view, insets })
   uncommitted = undefined
   showAutosave()
@@ -264,7 +367,7 @@ function begin(opened: readonly Video[], edit: Edit, words: AllWords = [], backg
 const append = (to: Edit, opened: readonly Video[], from: number): Edit =>
   opened.reduce((all, { length }, i) => add(all, from + i, length), to)
 
-async function addChosen(chosen: readonly Chosen[], mode: 'add' | 'replace' | 'studio' = 'add'): Promise<void> {
+async function addChosen(chosen: readonly Chosen[], mode: 'add' | 'replace' | 'studio' = 'add', times?:number[]): Promise<void> {
   const old = videos, active = isWorking(), before = work.now
   const opened = await openAll(chosen)
   const conflict = (!active || mode === 'replace') && (!saving.hidden || active && work.now !== before)
@@ -275,7 +378,7 @@ async function addChosen(chosen: readonly Chosen[], mode: 'add' | 'replace' | 's
     return
   }
   const next = active && mode !== 'replace' ? append(edit(), opened, old.length) : append([], opened, 0)
-  const result = mode === 'studio' ? splitFilm(next) : next
+  const result = mode === 'studio' ? splitFilm(next,times) : next
   if (!active || mode === 'replace') {
     if (!mayReplace()) return closeVideos(opened)
     document.body.classList.add('working')
@@ -293,7 +396,7 @@ async function goOn(last: Kept, trigger = button('go-on')): Promise<boolean> {
   const found = await restore(last, (names, retry) => {
     tell(text.chooseAgain([...new Set(names)]))
     if (retry) trigger.onclick = () => void goOn(retry, trigger).catch(describe)
-  }, (names, ambiguous) => tell(ambiguous ? text.page.ambiguousSource! : text.notThese(names)))
+  }, (names, ambiguous) => tell(ambiguous ? text.page.ambiguousSource! : text.notThese(names)), tell)
   if (!found) return false
   const tooShort = await measureTracks(found)
   if (tooShort !== undefined) return tell(text.trackTooShort(tooShort)), false
@@ -309,7 +412,11 @@ async function goOn(last: Kept, trigger = button('go-on')): Promise<boolean> {
   return true
 }
 
+button('retry-save').onclick = () => {
+  if (uncommitted) remember()
+}
 function remember(): void {
+  button('retry-save').disabled = true
   if (!isWorking()) return
   element('save-state').textContent = text.page.keeping!
   const request = keep(snapshot(work.now, videos))
@@ -318,7 +425,7 @@ function remember(): void {
     if (uncommitted !== request) return
     uncommitted = undefined
     showAutosave(text.page.kept!)
-  }, () => { if (uncommitted === request) showAutosave(text.page.keepFailed!, true) })
+  }, () => { if (uncommitted === request) { button('retry-save').disabled = false; showAutosave(text.page.keepFailed!, true) } })
 }
 
 interface Wish {
@@ -355,7 +462,7 @@ async function locate({ video, time, id }: Wish, current: () => boolean) {
   }
   return async () => {
     // The middle of a picture, as browsers do not agree on which one is shown at the border of two.
-    const at = await stage.show(video.file, found.timestamp + found.duration / 2, { id, timestamp: found.timestamp })
+    const at = await stage.show(proxy.file(video), found.timestamp + found.duration / 2, { id, timestamp: found.timestamp })
     if (stage.isPlaying || !videos.includes(video)) return
     seen = { source: videos.indexOf(video), time: found.timestamp, at }
     regions.follow(controls.time())
@@ -392,6 +499,7 @@ function showTime(): void {
   element('clock').textContent = clock(now, DIGITS)
   strip.showTime(now)
   tracks.follow()
+  showLevels()
   const changedClip = list.mark(here())
   if (changedClip || !stage.isPlaying) showTools()
   drawWave()
@@ -402,7 +510,7 @@ function change(next: Edit, time?: number, key: string | null = null): void {
   if (next === edit()) return
   const place = placeAt(edit(), now)
   const old = edit()[place.index]
-  work = put(work, { ...work.now, edit: next }, key)
+  if(!commitEdit({ ...work.now, edit: next }, key)) return
   settle(time ?? (old ? whereIs(next, old.id, old.source, place.time, now) : 0))
 }
 
@@ -471,14 +579,13 @@ function movePiece(index: number, to: number): void {
   const next = move(edit(), index, to)
   if (next === edit()) return
   change(next)
-  tell(text.moved(to + 1, next.length))
+  if (edit() === next) tell(text.moved(to + 1, next.length))
 }
 
 function alterHere(difference: Parameters<typeof alter>[2], key?: string): void {
   const index = here()
   const next = alter(edit(), index, difference)
   change(next, undefined, key && `${next[index]?.id} ${key}`)
-  stage.tune()
   const { begin, end } = difference
   tell(begin ? text.altered.begin : end ? text.altered.end : '')
 }
@@ -509,7 +616,7 @@ async function setEnd(index: number, side: Side, time: number, key?: string): Pr
   const next = trimmed(index, side, at)
   if (next === before) return void goTo(now)
   change(next, timeOfEnd(next, index, side), key)
-  tell(text.trimmed(clock(lengthOf(next.filter(piece => !piece.isRemoved)), DIGITS)))
+  if (edit() === next) tell(text.trimmed(clock(lengthOf(next.filter(piece => !piece.isRemoved)), DIGITS)))
 }
 
 async function nudgeEnd(index: number, side: Side, by: -1 | 1, isFar: boolean): Promise<void> {
@@ -621,7 +728,11 @@ function showEdit(): void {
   const parts = withWords(keptOf(pieces), words())
   const [first, last] = [parts[0], plan.at(-1)]
   const end = last ? (last.at + last.to - last.from) / work.now.view.speed : 0
+  stage.mute(soloing(work.now.background) || sound.getAttribute('aria-pressed') !== 'true')
   background.show(work.now.background, end)
+  rack.show(work.now)
+  levels.show(work.now.background)
+  showLevels()
   regions.show(work.now.view, end)
   insets.show(work.now.insets, end)
   element('view-note').hidden = !redraw(work.now)
@@ -656,8 +767,9 @@ function showEffects(piece: Piece): void {
   const { canDraw, fixedSound } = known
   const [isFirst, isLast] = [plan[0]?.ids[0] === piece.id, plan.at(-1)?.ids.at(-1) === piece.id]
   // Pictures do not change without their sound.
-  element<HTMLFieldSetElement>('time-actions').disabled = !videoOf(piece).canRetime || piece.isRemoved
-  tune.show({ piece, isFirst, isLast, canDraw: canDraw && !fixedSound, canTune: !fixedSound })
+  const detached = mainAudio(work.now, here(), videoOf, plan, !!fixedSound, adjust, tell)
+  element<HTMLFieldSetElement>('time-actions').disabled = detached || !videoOf(piece).canRetime || piece.isRemoved
+  tune.show({ piece, isFirst, isLast, canDraw: canDraw && !fixedSound, canTune: !fixedSound, detached })
 }
 
 async function showOutcome(of: typeof outcome): Promise<void> {
@@ -688,16 +800,18 @@ async function saveVideo(): Promise<void> {
   try {
     const progress = startExport(text.saving, saveButton, stopButton)
     const target = await prepareExport(name, redraw(saved) ? 'output.mp4' : targetName ?? name,
-      outcome, stopButton, [...sources, ...saved.insets, ...saved.background])
+      outcome, stopButton, [...sources, ...saved.insets, ...saved.background.map(a=>originals.get(a.file)?.source??a)])
     if (target === 'source') return exportResult(text.page.sourceTarget!)
     if (!target) return exportResult(target === null ? text.stopped : '')
     const { isFree, converted, to } = target
     const prepared = parts.some(part => sources[part.source]!.origin)
-    const clips = parts.map(({ ids, source, ...part }) => ({ ...part, file: sources[source]!.file }))
+    const solo = soloing(saved.background)
+    const clips = parts.map(({ ids, source, ...part }) => ({ ...part, ...(solo && { volume: 0 }), file: sources[source]!.file }))
     const isDrawn = parts.some(({ blend, fadeIn, fadeOut, captions }) => blend || fadeIn || fadeOut || captions?.length)
-    const { done, stop } = save({ clips, insets: saved.insets.filter(layer => !layer.off), view: saved.view, background: saved.background.filter(layer => !layer.off), only: isFree ? undefined : 'copy', to }, part => { progress.value = part })
+    const { done, stop } = save({ clips, insets: saved.insets.filter(layer => !layer.off), view: saved.view, background: audible(saved.background), only: isFree ? undefined : 'copy', to }, part => { progress.value = part })
     stopButton.onclick = stop
     const result = await done
+    if (result) count('export')
     exportResult(!result ? text.stopped : prepared ? text.page.preparedSaved! :
       text.saved(result.copied, result.encoded, redraw(saved) || converted.length > 0 || isDrawn))
   } catch (error) {
@@ -725,10 +839,10 @@ projects({
 })
 for (const open of document.querySelectorAll<HTMLButtonElement>('.open')) open.onclick = choose(chosen => addChosen(chosen, 'replace'))
 button('add').onclick = choose(addChosen)
-bindAI({ insertFilm: file => addChosen([{ file }], 'studio'), here, videoOf, canCut: isFreeToCut, current: () => work.now, pause: () => stage.pause(),
+bindAI({ adjust, insertFilm: (file,times) => addChosen([{ file }], 'studio',times), here, videoOf, canCut: isFreeToCut, current: () => work.now, pause: () => stage.pause(),
   apply: (edit, source, cues, portrait, at) => {
-    work = put(work, { ...work.now, edit, words: cues.length ? writeFile(words(), source, cues, !known.canDraw) : words(),
-      view: portrait ? checked({ ...work.now.view, ratio: 'portrait' }) : work.now.view })
+    if(!commitEdit({ ...work.now, edit, words: cues.length ? writeFile(words(), source, cues, !known.canDraw) : words(),
+      view: portrait ? checked({ ...work.now.view, ratio: 'portrait' }) : work.now.view })) return
     settle(at)
   },
 })
@@ -745,7 +859,7 @@ element('screen').onclick = playButton.onclick = playOrPause
 const sound = button('preview-sound')
 sound.onclick = () => {
   const mute = sound.getAttribute('aria-pressed') === 'true'
-  stage.mute(mute)
+  stage.mute(mute || soloing(work.now.background))
   background.mute(mute)
   if (!mute && stage.isPlaying) background.start()
   sound.setAttribute('aria-pressed', String(!mute))
@@ -793,8 +907,15 @@ async function openExample(): Promise<void> {
   if (isWorking() || !opened.length) return closeVideos(opened)
   begin(opened, toggle(EXAMPLE.cuts.reduce((all, time) => cutAt(all, 0, time), append([], opened, 0)), 1))
   await goTo(EXAMPLE.start)
+  button('try-cut').disabled = false
+  button('try-cut').onclick = () => {
+    if (isWorking()) return
+    element("position").focus()
+    requestCut()
+  }
 }
 
 tidy().catch(() => {}) // Private windows may have no storage to tidy, and nothing kept.
 offerToGoOn(goOn, text.last, describe).catch(console.warn)
+count('open')
 openExample().catch(console.error)

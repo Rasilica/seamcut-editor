@@ -142,7 +142,7 @@ export async function autoShort(video:Video,piece:Piece,existing:Recipe['caption
   tell(t('장면과 얼굴 분석 중','Framing scenes'))
   const cuts=await scenes(file,from,to,signal)
   let follow:number[]|undefined
-  try {follow=await trackFaces(file,from,to,signal,cuts)} catch {signal.throwIfAborted()}
+  try {follow=await trackFaces(video,from,to,signal,cuts)} catch {signal.throwIfAborted()}
   const insets=await cards(item.title,output,item.keyword)
   signal.throwIfAborted()
   const job=save({clips:[{file,from,to,volume:piece.volume}],insets,background:[],collect:true,to:'short.mp4',

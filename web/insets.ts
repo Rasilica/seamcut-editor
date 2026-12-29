@@ -1,9 +1,10 @@
 import { direct } from './direct.ts'
 import { lengths } from './timing.ts'
-import { ask } from './files.ts'
+import { bindDrop, ask, identify } from './files.ts'
 import { clock } from 'seamcut-timeline'
 import { localTime, poseAt, removeKey, sameTime, setKey, type Pose, inRange, source, Stack, type Inset } from 'seamcut-compose'
 
+type Styled = Inset & {blend?:string;shape?:string;ease?:string}
 type Layers = readonly Inset[]
 interface Editor {
   current(): object
@@ -23,6 +24,10 @@ export class Insets {
   private readonly canvas = document.createElement('canvas')
   private readonly buffer = document.createElement('canvas')
   private readonly stack = new Stack()
+  private readonly surfaces: HTMLCanvasElement[] = []
+  private trimSurfaces(count:number) {
+    for(const extra of this.surfaces.splice(count)) extra.remove()
+  }
   private readonly editor: Editor
   private layers: Layers = []
   private end = 0
@@ -43,13 +48,14 @@ export class Insets {
     this.canvas.setAttribute('aria-hidden', 'true')
     document.getElementById('picture')!.append(this.canvas)
     new ResizeObserver(() => this.follow(this.time)).observe(this.canvas)
-    this.add.onclick = async () => {
+    const insert = async (dropped?: File[]) => {
+      if (this.add.disabled) return
       editor.pause()
       const before = editor.current()
       const at = Math.round(editor.time() * 100) / 100
       this.adding = this.add.disabled = true
       try {
-        const files = await ask(document.getElementById('inset-file') as HTMLInputElement)
+        const files = dropped ? await Promise.all(dropped.map(identify)) : await ask(document.getElementById('inset-file') as HTMLInputElement)
         const added: Inset[] = []
         for (const file of files) {
           const item = await source(file)
@@ -69,6 +75,8 @@ export class Insets {
         this.add.disabled = !this.allowed
       }
     }
+    this.add.onclick = () => insert()
+    bindDrop(document.getElementById('drop-video')!, files => void insert(files))
   }
 
   allow(allowed: boolean): void {
@@ -97,6 +105,11 @@ export class Insets {
         input.value = String(layer[input.name as 'at' | 'duration'])
       row.querySelector<HTMLSelectElement>('[name=chroma]')!.value = layer.chroma ?? ''
       const list = row.querySelector<HTMLSelectElement>('.motion select')!
+      for(const key of ['blend','shape','ease'] as const){
+        const control=row.querySelector<HTMLSelectElement>('[name='+key+']')!
+        control.value=(layer as Styled)[key]??control.options[0]!.value
+      }
+      row.querySelector<HTMLSelectElement>('[name=motionPreset]')!.disabled=!!layer.keys?.length
       const keys = layer.keys ?? []
       list.hidden = row.querySelector<HTMLElement>('.freeze')!.hidden = !keys.length
       list.replaceChildren(list.options[0]!, ...keys.map(key => {
@@ -154,6 +167,22 @@ export class Insets {
       change({ ...layer, ...poseAt(layer, this.editor.time()), keys: [] })
     }
     const chroma = row.querySelector<HTMLSelectElement>('[name=chroma]')!
+    for(const key of ['blend','shape','ease'] as const){
+      const control=row.querySelector<HTMLSelectElement>('[name='+key+']')!
+      control.onchange=()=>change({...this.layers[i]!,[key]:control.value})
+    }
+    const motion=row.querySelector<HTMLSelectElement>('[name=motionPreset]')!
+    motion.onchange=()=>{
+      const layer=this.layers[i]!
+      const name=motion.value
+      motion.value=''
+      if(!name || layer.keys?.length) return
+      const pose=poseAt(layer,layer.at)
+      const start=name==='riseFade'?{opacity:0,y:Math.min(100,pose.y+12)}:name==='slide'?{x:pose.x>50?0:100}:name==='fade'?{opacity:0}:{scale:Math.max(1,pose.scale*.6)}
+      const time=layer.offset??0
+      const next:Styled={...layer,ease:name==='riseFade'?'smoother':'smooth',keys:[{...pose,...start,time},{...pose,time:time+Math.min(layer.duration,1)}]}
+      change(next)
+    }
     chroma.onchange = () => change({ ...this.layers[i]!, chroma: chroma.value as Inset['chroma'] || undefined })
     const list = row.querySelector<HTMLSelectElement>('.motion select')!
     list.onchange = async () => {
@@ -213,6 +242,7 @@ export class Insets {
         this.pending = false
         const layers = this.layers
         if (!layers.length) {
+          this.trimSurfaces(0)
           canvas.width = this.buffer.width = 0
           await this.stack.close()
           continue
@@ -224,7 +254,28 @@ export class Insets {
         if (buffer.width !== w || buffer.height !== h) Object.assign(buffer, { width: w, height: h })
         const pen = buffer.getContext('2d')!
         pen.clearRect(0, 0, w, h)
-        await this.stack.paint(pen, layers, this.time)
+        const separate = layers.some((a:Styled)=>a.blend && a.blend!=='normal')
+        let count=0
+        const surface=(blend='normal')=>{
+          let target=this.surfaces[count]
+          if(!target){
+            target=document.createElement('canvas')
+            target.className='blend-preview'
+            target.setAttribute('aria-hidden','true')
+            ;(this.surfaces.at(-1)??canvas).after(target)
+            this.surfaces.push(target)
+          }
+          count++
+          if(target.width!==w || target.height!==h) Object.assign(target,{width:w,height:h})
+          target.style.mixBlendMode=blend
+          const ctx=target.getContext('2d')!
+          ctx.clearRect(0,0,w,h)
+          return ctx
+        }
+        // The browser composites each surface over the video underneath.
+        const stack=this.stack as Stack & {paint(ctx:CanvasRenderingContext2D,items:Layers,t:number,s?:typeof surface):Promise<void>}
+        await stack.paint(pen,layers,this.time,separate?surface:undefined)
+        this.trimSurfaces(count)
         if (layers !== this.layers) continue
         if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h })
         const display = canvas.getContext('2d')!

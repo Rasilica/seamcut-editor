@@ -1,8 +1,11 @@
+import { originals, stemFile } from './stems.ts'
+import { prepareVP9 } from './vp9.ts'
 // Remembers in this browser what was done to which files, but not the files themselves.
 import { ask, chooseFiles, reopen, sampleOf, type Chosen } from './files.ts'
-import { encodeProject, parseProject } from './project.ts'
+import { encodeProject, parseProject, retryMissing, validCopy } from './project.ts'
 import { activeSounds, type View } from 'seamcut/editor'
-import { validate, type Inset } from 'seamcut-compose'
+import type { Picture as Inset } from './mix.ts'
+import { validate } from 'seamcut-compose'
 import type { Layer } from './background.ts'
 import { derive } from './derive.ts'
 import type { Step } from './retime.ts'
@@ -24,8 +27,8 @@ export interface Kept {
   readonly view?: View
   /** Missing in what was kept before there were words. */
   readonly words?: AllWords
-  readonly insets?: readonly (KeptFile & Omit<Inset, 'file'>)[]
-  readonly background?: readonly (KeptFile & Omit<Layer, 'file'>)[]
+  readonly insets?: readonly (KeptFile & (Omit<Inset, 'file'> & {blend?:string;shape?:string;ease?:string}))[]
+  readonly background?: readonly (KeptFile & Omit<Layer, 'file'> & {stem?:import('./dual.ts').Stem})[]
 }
 
 const NAME = 'seamcut'
@@ -92,7 +95,7 @@ export async function keep(kept: Kept): Promise<void> {
     const previous = store.get(KEY)
     previous.addEventListener('success', () => {
       // A tab recovery is newer than the last transaction that reached disk.
-      const prior = interrupted ?? previous.result
+      const prior = interrupted ?? validCopy(previous.result)
       if (prior) store.put(prior, PREVIOUS)
     })
     return answerOf(store.put(copy, KEY))
@@ -115,8 +118,12 @@ export async function recall(): Promise<[Kept | undefined, Kept | undefined]> {
     }
   } catch (error) { console.warn('Could not read the pending edit', error) }
   try {
-    const [last, previous] = await withStore('readonly', store =>
+    const [latest, backup] = await withStore('readonly', store =>
       Promise.all([answerOf<LocalCopy | undefined>(store.get(KEY)), answerOf<LocalCopy | undefined>(store.get(PREVIOUS))]))
+    const current = validCopy(latest)
+    const prior = validCopy(backup)
+    const last = current ?? prior
+    const previous = current ? prior : undefined
     newest = Math.max(newest, stamp(last))
     // A read-only tab may still contain an older recovery after a successful commit.
     if (recovery && (!last || stamp(recovery) > stamp(last) ||
@@ -159,11 +166,13 @@ export function describeInset({ file, ...settings }: Inset) {
 }
 
 export function describeLayer({ file, ...settings }: Layer) {
+  const original=originals.get(file)
+  if(original) return {...describeFile(original.source),...settings,stem:original.stem}
   return { ...describeFile({ file }), ...settings }
 }
 
 /** Ask for missing videos, images and sound files together, in any order. */
-export async function restore(last: Kept, askAgain: (missing: string[], retry?: Kept) => void, lost: (names: string[], ambiguous?: boolean) => void) {
+export async function restore(last: Kept, askAgain: (missing: string[], retry?: Kept) => void, lost: (names: string[], ambiguous?: boolean) => void, tell: (message: string) => void) {
   const { files, background = [], insets = [] } = last
   const all = [...files, ...background, ...insets]
   const again = await Promise.all(all.map(({ handle }) => handle ? reopen(handle) : null))
@@ -172,7 +181,7 @@ export async function restore(last: Kept, askAgain: (missing: string[], retry?: 
   if (missing.length) {
     const names = missing.map(file => file.name)
     if (missing.some(({ handle }) => handle)) {
-      askAgain(names, { ...last, files: files.map((file, i) => found[i] ? file : { ...file, handle: undefined }) })
+      askAgain(names, retryMissing(last,found.map(Boolean)))
       return
     }
     askAgain(names)
@@ -195,17 +204,32 @@ export async function restore(last: Kept, askAgain: (missing: string[], retry?: 
     lost(absent.map(file => file.name))
     return
   }
-  const layers = background.map(({ at, volume, offset = 0, duration, locked, off }, i) =>
-    ({ at, volume, offset, ...(locked && { locked }), ...(off && { off }), ...(duration !== undefined && { duration }), file: found[files.length + i]!.file }))
+  const sounds:File[]=[]
+  const rebuilt=new Map<string,File>()
+  for(const [i,{stem}] of background.entries()){
+    const input=found[files.length+i]!
+    if(!stem){ sounds.push(input.file); continue }
+    const key=JSON.stringify([background[i]!.stemId===undefined ? i : last.edit.find(p=>p.id===background[i]!.stemId)?.source,
+      background[i]!.stemId===undefined,stem.track,stem.from,stem.to])
+    const file=rebuilt.get(key) ?? await stemFile(input,stem)
+    rebuilt.set(key,file)
+    sounds.push(file)
+  }
+  const layers = background.map(({ at, volume, offset = 0, duration, locked, off, group, row, link, solo, mainId, stemId, skipped, eq, mixGain, gainKeys }, i) =>
+    ({ at, volume, offset, mainId, stemId, skipped, eq, mixGain, gainKeys, ...(group && {group}), ...(row && {row}), ...(link && {link}), ...(solo && {solo}), ...(locked && { locked }), ...(off && { off }), ...(duration !== undefined && { duration }), file: sounds[i]! }))
   activeSounds(layers, Infinity)
   const chosen = found.slice(0, files.length) as Chosen[]
   for (const [i, { steps }] of files.entries()) {
-    for (const step of steps ?? []) chosen[i] = await derive(chosen[i]!, step)
+    if (!steps?.length) continue
+    const prepared = await prepareVP9(chosen[i]!, tell)
+    if (!prepared) return
+    chosen[i] = prepared
+    for (const step of steps) chosen[i] = await derive(chosen[i]!, step)
   }
   return {
     chosen,
-    insets: insets.map(({ at, duration, scale, x, y, opacity, offset, rotate, keys, chroma, locked, off }, i) =>
-      validate({ ...(locked && { locked }), ...(off && { off }), at, duration, scale, x, y, opacity, ...(offset !== undefined && { offset }),
+    insets: insets.map(({ at, duration, scale, x, y, opacity, offset, rotate, keys, chroma, blend, shape, ease, locked, off, group, row, link }, i) =>
+      validate({ ...{blend,shape,ease}, ...(group && {group}), ...(row && {row}), ...(link && {link}), ...(locked && { locked }), ...(off && { off }), at, duration, scale, x, y, opacity, ...(offset !== undefined && { offset }),
         ...(chroma !== undefined && { chroma }), ...(rotate !== undefined && { rotate }), ...(keys !== undefined && { keys }),
         file: found[files.length + background.length + i]!.file })),
     layers,

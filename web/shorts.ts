@@ -1,3 +1,4 @@
+import type { Video } from './video.ts'
 import { zipSync } from 'fflate'
 import { original } from 'seamcut/editor'
 import { steady } from './finish.ts'
@@ -7,7 +8,7 @@ import { download, save } from './save.ts'
 import type { Piece } from 'seamcut-timeline'
 import type { AllWords } from './words.ts'
 
-export type Entry = {piece:Piece,item:Short,file:File}
+export type Entry = {piece:Piece,item:Short,video:Video}
 
 const presets = {
   box:{backdrop:'box',animation:'rise'},
@@ -44,22 +45,24 @@ export async function exportShorts(entries:Entry[],words:AllWords,{cover,track,z
   const band=cover?await captionBand():undefined
   for (const [i,entry] of entries.entries()) {
     signal.throwIfAborted()
-    const {file,item,piece} = entry
+    const {video,item,piece} = entry
+    const {file}=video
     const {from,to,captions,description,tags} = details(entry,words,style)
     const name = 'short-'+String(i+1).padStart(2,'0')+'.mp4'
     const prefix = (i+1)+' / '+entries.length+' · '
     tell(prefix+item.title)
     const pushIns = zoom ? await scenes(file,from,to,signal) : undefined
     let follow:number[]|undefined
-    if (track==='auto') {
+    if (track) {
       try {
         const cuts=pushIns ?? await scenes(file,from,to,signal)
-        const points=await trackFaces(file,from,to,signal,cuts)
+        const points=await trackFaces(video,from,to,signal,cuts)
         if (points) follow=steady(points,cuts)
-      } catch {
+      } catch(error) {
         signal.throwIfAborted()
+        if(track!=='auto')throw error
       }
-    } else if (track) follow=await trackFaces(file,from,to,signal,pushIns)
+    }
     if (track && !follow) centered++
     signal.throwIfAborted()
     const insets=band?[{file:band,at:0,duration:to-from,scale:100,x:50,y:100,opacity:100}]:[]

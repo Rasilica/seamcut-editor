@@ -1,9 +1,11 @@
+import { checkLevels, type Levels } from './dual.ts'
 import { add, cutAt, type Edit } from 'seamcut-timeline'
 import { wordsIn, type AllWords } from './words.ts'
 
-const rates = { half: .5, fast: 1.5, double: 2, reverse: 1, hold1: 1, hold2: 1, hold5: 1 }
+const rates = { mix: 1, half: .5, fast: 1.5, double: 2, reverse: 1, hold1: 1, hold2: 1, hold5: 1 }
 
 export interface Step {
+  readonly levels?: Levels
   readonly mode: keyof typeof rates
   readonly from: number
   readonly to: number
@@ -17,6 +19,7 @@ export function durationOf(step: Step): number {
   if (typeof mode !== 'string' || !Object.hasOwn(rates, mode) || !Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from) {
     throw new RangeError('Invalid time edit')
   }
+  if (mode === 'mix') checkLevels(step.levels)
   return held(step) || (to - from) / rateOf(step)
 }
 

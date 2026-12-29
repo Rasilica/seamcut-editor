@@ -1,8 +1,7 @@
 // Cuts in the background, where the browser does not slow down when its window is hidden.
 import { canEncodeAudio } from 'mediabunny'
 import { compose, type Inset } from 'seamcut-compose'
-import { retime } from './retime-worker.ts'
-import type { Step } from './retime.ts'
+import { extract, retime, type RenderStep } from './retime-worker.ts'
 import { unpack } from './transfer.ts'
 import { openWorkspace } from './workspace.ts'
 import { active, changed, soundsPlain, type View } from 'seamcut/editor'
@@ -25,7 +24,7 @@ export interface Order extends Workspace {
 }
 
 export interface Prepare extends Workspace {
-  readonly step: Step
+  readonly step: RenderStep | ({mode:"stem"} & import("./dual.ts").Stem)
   readonly file: File
 }
 
@@ -111,7 +110,9 @@ async function run(order: Order | Prepare): Promise<void> {
   const name = folder ? crypto.randomUUID() : ''
   if ('step' in order) {
     await prepareSound([], true)
-    const file = await retime(order.file, order.step, tell, await storedFile(folder, name + '.mp4'))
+    const dest = await storedFile(folder, name + '.mp4')
+    const file = order.step.mode==='stem' ? await extract(order.file,order.step,tell,dest)
+      : await retime(order.file, order.step, tell, dest)
     return answer({ kind: 'done', copied: 0, encoded: 0, file })
   }
   const { clips, background, insets = [], view, only, to } = order

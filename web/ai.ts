@@ -1,22 +1,25 @@
+import {checked} from 'seamcut/editor'
 import { confirmed, highlights } from './story.ts'
 import { autoShort, speech } from './auto.ts'
 import { AudioBufferSink } from 'mediabunny'
 import { speechPCM } from './quiet.ts'
 import { exportShorts, type Entry } from './shorts.ts'
-import type { View } from 'seamcut/editor'
+import type { Work } from './keep.ts'
+import { effects } from './effects.ts'
 import { compare } from './compare.ts'
 import { frames, scenes, thumbnail } from './frames.ts'
 import { quietParts } from './assist.ts'
-import { parseRecipe, parseShorts, suggest, subtract, type Recipe } from './recipe.ts'
+import { parseRecipe, parseShorts, suggest, subtract, wantsSilence, type Recipe } from './recipe.ts'
 import { cutAt, startOf, toggle, type Edit, type Piece } from 'seamcut-timeline'
 import type { Video } from './video.ts'
 import type { AllWords } from './words.ts'
 
 interface Editor {
-  current(): { edit: Edit, words: AllWords, view:View, insets:readonly unknown[] }
+  current(): Work
+  adjust(settings:Partial<Work>):void
   here(): number
   pause(): void
-  insertFilm(file:File):Promise<void>
+  insertFilm(file:File,times:number[]):Promise<void>
   videoOf(piece: Piece): Video
   canCut(video: Video): Promise<boolean>
   apply(edit: Edit, source: number, cues: Recipe['captions'], portrait: boolean, at: number): void
@@ -60,6 +63,13 @@ export function bindAI(editor: Editor) {
   panel.innerHTML = `<h2 id="ai-heading">${t('AI 편집 · 현재 조각','AI edit · Current piece')}</h2>
     <div class="ai-body"><div class="ai-chat"><ol id="history" role="log" aria-label="${t('편집 대화','Edit chat')}"></ol>
     <label>${t('편집 요청','Edit request')}<textarea id="request" maxlength="500" placeholder="${t('처음 15초 쇼츠, 무음 제거','First 15 seconds shorts, remove silence')}"></textarea></label>
+    <fieldset id="effects"><legend>${t('프로젝트 전체 · AI 효과','AI effects · Entire project')}</legend>
+    <small>${t('예시 “본편 대화 음성, A2 음량 30%, 중간톤 커브 +20”. 자동 덕킹도 지원합니다. 선택한 서비스에 위 요청 문장만 전송합니다.','Try “Dialogue EQ, A2 volume 30%, midtone curve +20”. Ducking also supported. Only the request above goes to the chosen service.')}</small>
+    <button id="effects-claude">Claude · ${t('보내기','Send')}</button>
+    <button id="effects-codex">Codex · ${t('보내기','Send')}</button></fieldset>
+    <button id="edit-lines">${t('대본에서 영상 구간 빼기','Cut by transcript')}</button>
+    <small>${t('“잠시만요” 삭제 → 이 문구가 포함된 자막 줄의 영상 전체를 제외합니다.','Remove "wait" excludes the full video interval of every matching caption.')}</small>
+    <fieldset hidden id="cut-lines"></fieldset>
     <button id="store-request">${t('요청 저장','Save preset')}</button>
     <button id="load-request">${t('불러오기','Load preset')}</button>
     <label>${t('자막 또는 Claude · Codex 편집안 (JSON, 조각 시작 기준 초)','Transcript or Claude · Codex plan (JSON, seconds from piece start)')}
@@ -75,9 +85,10 @@ export function bindAI(editor: Editor) {
       <label><input type="checkbox" id="vision">${t('장면 4장 포함','Include 4 frames')}</label>
       <label><input type="checkbox" id="proofread">${t('쇼츠 자동 자막 교정 · 한국어 (Ollama)','Proofread Korean auto-captions for Shorts (Ollama)')}</label>
       <label>${t('확정 교정표 · 입력 시 AI 교정 대신 사용 (한 줄에 원문=수정, 한 글자 차이)','Confirmed fixes replace AI proofreading (one original=correction per line, one syllable change)')}<textarea id="fixes" maxlength="1800" rows="2"></textarea></label>
-      <label><input type="checkbox" id="pause-proof">${t('저장 전 자막 검토 · MP4 새 자막 / Claude ZIP 선택 구간','Review before export · new MP4 captions / selected Claude ZIP excerpts')}</label>
+      <label><input type="checkbox" id="pause-proof">${t('저장 전 자막 검토 · Claude ZIP은 후보 선택과 제목 수정 가능','Review captions before export · choose and rename Claude Shorts')}</label>
       <label><input type="checkbox" id="claude-follow">${t('Claude ZIP 얼굴 따라가기 · 축소 화면은 로컬 --faces에서만 분석, 실패 시 중앙 구도','Follow faces for Claude ZIP · local --faces thumbnails only, center on failure')}</label>
       <label><input id="claude-cover" type="checkbox">${t('ZIP 원본 자막 가리기 · 하단 25% 전체를 덮습니다','Cover burned-in captions in ZIP · hides the entire bottom 25%')}</label>
+      <label>${t('Claude에 함께 보낼 쇼츠 주제 (선택)','Shorts topic sent to Claude (optional)')}<input id="claude-topic" maxlength="120" placeholder="${t('예: 제작비를 줄인 방법','How we cut costs')}"></label>
       <button id="claude-shorts">${t('현재 조각 대본·시각을 Claude CLI로 외부 전송 → 쇼츠 2~3편 ZIP 저장 · 사용량 차감','Send current transcript and times via Claude CLI → export 2–3 Shorts as ZIP · uses quota')}</button>
       <small>${t('자막이 없으면 로컬 음성 인식 · 기본 자동 교정 · 원본과 자막만 저장','Local transcription if needed · automatic corrections by default · source and captions only')}</small>
       <button id="auto-short">${t('현재 조각 → 1분 쇼츠 MP4 자동 저장','Auto-export current piece to a 1-minute Short')}</button>
@@ -91,6 +102,7 @@ export function bindAI(editor: Editor) {
     <div hidden id="proof-step">
       <label>${t('검토한 교정표 · 비우면 원문 저장','Reviewed pairs · leave blank to keep original')}<textarea id="pairs" rows="3" maxlength="1800"></textarea></label>
       <button id="send-proof">${t('선택 자막을 Claude CLI로 외부 전송 · 사용량 차감','Send selected captions via Claude CLI · uses account quota')}</button>
+      <button hidden id="choose-shorts">${t('교정 후 후보 미리보기·선택','Review and select Shorts')}</button>
       <button id="confirm-proof">${t('확인 후 MP4 저장','Confirm and export MP4')}</button>
     </div>
     <button hidden id="save-brief">${t('요청 파일 저장','Download request')}</button>
@@ -129,6 +141,7 @@ export function bindAI(editor: Editor) {
   const brief = panel.querySelector<HTMLTextAreaElement>('#brief')!
   const batch = panel.querySelector<HTMLInputElement>('#batch')!
   const detect = panel.querySelector<HTMLInputElement>('#scene-cuts')!
+  const topic=panel.querySelector<HTMLInputElement>('#claude-topic')!
   const claudeCover=panel.querySelector<HTMLInputElement>('#claude-cover')!
   const cover=panel.querySelector<HTMLInputElement>('#short-cover')!
   const claudeFollow=panel.querySelector<HTMLInputElement>('#claude-follow')!
@@ -167,7 +180,13 @@ export function bindAI(editor: Editor) {
   button('back-ai').onclick = reset
   let release: (()=>void) | undefined
   let generation = 0
+  const linesBox=panel.querySelector<HTMLFieldSetElement>('#cut-lines')!
   function reset() {
+    linesBox.hidden=true
+    linesBox.replaceChildren()
+    clearPlan()
+  }
+  function clearPlan() {
     button('save-brief').hidden = brief.hidden = true
     brief.value = ''
     release?.()
@@ -186,13 +205,51 @@ export function bindAI(editor: Editor) {
     accept.onclick = null
     button("caption-shorts").hidden = true
     button("caption-shorts").onclick = null
+    delete status.dataset.error
     status.textContent = preview.textContent = ''
   }
-  panel.oninput = panel.onclose = reset
+  panel.querySelector<HTMLElement>('#effects')!.hidden=location.hostname!=='127.0.0.1'
+  for(const provider of ['claude','codex']) button('effects-'+provider).onclick=async()=>{
+    reset()
+    const prompt=request.value.trim(), state=editor.current(), token=generation
+    if(!prompt){request.focus();return}
+    controller=new AbortController()
+    status.textContent=t('효과 제안 요청 중…','Requesting effects…')
+    try {
+      const response=await fetch('/api/effects',{method:'POST',headers:{'Content-Type':'application/json'},
+        signal:controller.signal,body:JSON.stringify({provider,prompt})})
+      if(!response.ok) throw Error()
+      const plan=effects(state,await response.json(),document.documentElement.lang==='ko')
+      if(token!==generation) return
+      const view=checked(plan.settings.view)
+      status.textContent=t('프로젝트 전체 변경 · 적용 전 확인','Project-wide changes · Review before applying')
+      preview.textContent=plan.summary
+      accept.disabled=false
+      accept.onclick=()=>{
+        if(token!==generation || state!==editor.current() || request.value.trim()!==prompt){
+          reset()
+          status.textContent=t('편집이 바뀌었습니다. 다시 요청하세요.','Edit changed. Request again.')
+          return
+        }
+        editor.adjust({...plan.settings,view})
+        panel.close()
+      }
+    } catch(error){
+      if(token!==generation) return
+      status.dataset.error='true'
+      status.textContent=error instanceof RangeError?t('트랙 번호와 잠금을 확인하세요.','Check track number and lock.'):
+        t('요청을 처리하지 못했습니다. 지원 효과와 로컬 CLI 연결을 확인하세요.','Check supported effects and local CLI connection.')
+    }
+  }
+  panel.onclose = reset
+  panel.oninput = event => {
+    if(event.target===request && !linesBox.hidden)clearPlan()
+    else reset()
+  }
   button('ai').onclick = () => {
     editor.pause()
     style.value = "box"
-    fixes.value = ''
+    topic.value = fixes.value = ''
     cover.checked = claudeCover.checked = claudeFollow.checked = pauseProof.checked = proof.checked = zoom.checked = batch.checked = vision.checked = detect.checked = follow.checked = false
     previous = null
     history.replaceChildren()
@@ -304,8 +361,10 @@ export function bindAI(editor: Editor) {
     const tell=(message:string)=>{if(!signal.aborted)status.textContent=message}
     const send=button('send-proof')
     const confirm=button('confirm-proof')
+    const choose=button('choose-shorts')
+    let selectClips=false
     function pending(active:boolean){
-      send.disabled=confirm.disabled=pairs.readOnly=active
+      send.disabled=choose.disabled=confirm.disabled=pairs.readOnly=active
     }
     async function suggestPairs(cues:Recipe['captions']){
       if(pairs.value.trim()){
@@ -337,6 +396,7 @@ export function bindAI(editor: Editor) {
       step.hidden=button('save-brief').hidden=brief.hidden=false
       pending(false)
       send.onclick=()=>suggestPairs(cues)
+      choose.hidden=!multiple
       confirm.textContent=multiple?t('확인 후 ZIP 저장','Confirm and export ZIP'):t('확인 후 MP4 저장','Confirm and export MP4')
       pairs.value=initial
       pairs.removeAttribute('aria-invalid')
@@ -347,13 +407,15 @@ export function bindAI(editor: Editor) {
           signal.removeEventListener('abort',cancel)
           step.hidden=button('save-brief').hidden=brief.hidden=true
           brief.value=pairs.value=''
-          send.onclick=confirm.onclick=null
+          choose.hidden=true
+          send.onclick=choose.onclick=confirm.onclick=null
         }
         const cancel=()=>{finish();reject(signal.reason)}
         signal.addEventListener('abort',cancel)
-        confirm.onclick=()=>{
+        choose.onclick=confirm.onclick=event=>{
           try {
             const result=confirmed(cues,pairs.value)
+            selectClips=event.currentTarget===choose
             finish()
             resolve(result)
           } catch {
@@ -372,16 +434,24 @@ export function bindAI(editor: Editor) {
         const cues=existing.length?existing:await speech(video,piece,signal)
         if(cues.length<2)throw Error(t('자막 두 줄 이상 필요','At least two cues required'))
         tell(t('Claude 분석 중 · 닫아도 전송한 요청은 처리될 수 있습니다','Claude is analyzing · closing may not cancel a sent request'))
+        const focus=topic.value.trim()
         const response=await fetch('/api/claude-shorts',{method:'POST',signal,redirect:'error',
-          headers:{'Content-Type':'application/json'},body:JSON.stringify(cues)})
+          headers:{'Content-Type':'application/json'},body:JSON.stringify(focus?{focus,cues}:cues)})
         if(!response.ok)throw Error(t('대본 크기, --claude-shorts 및 CLI 로그인을 확인하세요','Check transcript size, --claude-shorts and CLI login'))
         const batchPlan=highlights(cues,await response.json(),piece.to-piece.from)
-        const entries=batchPlan.items.map(item=>({file:video.file,piece,item}))
+        const entries=batchPlan.items.map(item=>({video,piece,item}))
         const output=pauseProof.checked?await inspect(batchPlan.originals,batchPlan.pairs):batchPlan
         const words=output.cues.map((c,id)=>({...c,id,source:piece.source,from:c.from+piece.from,to:c.to+piece.from}))
+        if(selectClips){
+          if(state!==editor.current())throw Error(t('편집이 바뀌었습니다','The edit changed'))
+          cover.checked=claudeCover.checked
+          follow.checked=claudeFollow.checked
+          return await findShorts({items:batchPlan.items,reviewEnds:batchPlan.reviewEnds,cues:output.cues,words})
+        }
         const centered=await exportShorts(entries,words,{cover:claudeCover.checked,track:claudeFollow.checked?'auto':false,zoom:false,style:'box'},signal,tell,t)
         const framing=centered?t(' · 중앙 구도 ',' · Centered ')+centered:''
-        tell(t('ZIP 저장 · 교정 ','ZIP exported · corrections ')+output.changes.length+framing+' · '+entries.map(e=>e.item.title).join(' / '))
+        const warning=batchPlan.reviewEnds.length?t(' · 마지막 문장 확인 필요 · ',' · Review last sentence · ')+batchPlan.reviewEnds.join(', '):''
+        tell(t('ZIP 저장 · 교정 ','ZIP exported · corrections ')+output.changes.length+framing+' · '+entries.map(e=>e.item.title).join(' / ')+warning)
         return
       }
       await autoShort(editor.videoOf(piece),piece,transcript(piece),request.value,raw.value.trim(),signal,tell,t,proof.checked,fixes.value.trim(),pauseProof.checked?inspect:undefined)
@@ -434,7 +504,8 @@ export function bindAI(editor: Editor) {
     return response.text()
   }
   button('shorts').onclick = () => findShorts()
-  async function findShorts(reply?:string) {
+  async function findShorts(reply?:string | {items:Entry['item'][],reviewEnds:number[],cues:Recipe['captions'],words:AllWords}) {
+    const reviewed=typeof reply==='object'?reply:undefined
     reset()
     const token = generation
     const state = editor.current()
@@ -454,9 +525,9 @@ export function bindAI(editor: Editor) {
         if (!await editor.canCut(video)) throw Error()
         signal.throwIfAborted()
         const duration = piece.to-piece.from
-        const result = reply ?? await askModel(piece,signal,true)
+        const items = reviewed?.items ?? parseShorts(typeof reply==='string' ? reply : await askModel(piece,signal,true),duration)
         if (token !== generation || state !== editor.current()) return
-        for (const item of parseShorts(result,duration)) {
+        for (const item of items) {
           const row = document.createElement('div')
           const pick = document.createElement('input')
           pick.type = 'checkbox'
@@ -470,11 +541,12 @@ export function bindAI(editor: Editor) {
           title.setAttribute('aria-label',t('쇼츠 제목 ','Shorts title ')+number)
           const image = document.createElement('canvas')
           image.hidden = true
-          rows.push({entry:{piece,item,file:video.file},pick,title,image})
+          rows.push({entry:{piece,item,video},pick,title,image})
           const choice = document.createElement('button')
           choice.append(image,t('미리보기 ','Preview ')+number+' · '+(item.to-item.from).toFixed(2)+'s')
           const range = document.createElement('small')
           range.textContent = '#'+(index+1)+' · '+item.from+'–'+item.to+'s'
+          if(reviewed?.reviewEnds.includes(rows.length))range.append(t(' · 마지막 문장 확인 필요',' · Review last sentence'))
           choice.setAttribute('aria-pressed','false')
           choice.onclick = () => {
             release?.()
@@ -485,10 +557,14 @@ export function bindAI(editor: Editor) {
             preview.textContent = [item.description,item.tags?.join(' ')].filter(Boolean).join('\n')
             const keep: Recipe['keep'] = [[item.from,item.to]]
             try {
+              release = compare(monitor,video.file,piece.from,duration,
+                {version:1,keep,portrait:true,captions:reviewed?.cues ?? transcript(piece)},t)
+              if(reviewed){
+                status.textContent=t('자막과 구도 미리보기 · 선택한 영상만 ZIP에 저장합니다.','Caption and framing preview · only selected Shorts will be exported.')
+                return
+              }
               const only = state.edit.map((p,i)=>i===index || p.isRemoved ? p : {...p,isRemoved:true})
               const next = assemble(only,index,keep,video.pictureLength)
-              release = compare(monitor,video.file,piece.from,duration,
-                {version:1,keep,portrait:true,captions:transcript(piece)},t)
               status.textContent = t('이 구간만 남기고 전체를 9:16으로 변경합니다. 배경음과 레이어 위치를 확인하세요.',
                 'Only this range will remain in 9:16. Check music and overlay timing.')
               accept.disabled = false
@@ -507,6 +583,10 @@ export function bindAI(editor: Editor) {
       candidates.append(list)
       showStudio(true)
       options.hidden = false
+      if(reviewed){
+        status.textContent=t('저장할 쇼츠를 고르고 제목을 수정하세요.','Choose Shorts and edit their titles.')
+        rows[0]!.pick.focus()
+      }
       const selected = () => rows.filter(r=>r.pick.checked)
       function update() {
         const picks = selected()
@@ -517,7 +597,7 @@ export function bindAI(editor: Editor) {
       candidates.oninput = event => { event.stopPropagation(); update() }
       update()
       void (async () => {
-        for (const {entry:{file,piece,item},image} of rows) {
+        for (const {entry:{video:{file},piece,item},image} of rows) {
           if (signal.aborted) return
           try { image.replaceWith(await thumbnail(file,piece.from+(item.from+item.to)/2,signal)) }
           catch { image.hidden = true }
@@ -533,7 +613,7 @@ export function bindAI(editor: Editor) {
         candidates.inert = true
         cover.disabled = style.disabled = zoom.disabled = follow.disabled = save.disabled = true
         try {
-          await exportShorts(entries,state.words,{cover:cover.checked,track:follow.checked,zoom:zoom.checked,style:style.value},signal,message=>{
+          await exportShorts(entries,reviewed?.words ?? state.words,{cover:cover.checked,track:reviewed && follow.checked?'auto':follow.checked,zoom:zoom.checked,style:style.value},signal,message=>{
             if (!signal.aborted) status.textContent = message
           },t)
         } catch (error) {
@@ -570,9 +650,43 @@ export function bindAI(editor: Editor) {
       if (token === generation) status.textContent = t('로컬 도우미와 모델 응답을 확인하세요','Check local helper and model response')
     }
   }
-  button('review').onclick = () => review(request.value.trim())
-  async function review(message: string, transcription = false) {
+  button('edit-lines').onclick = () => {
     reset()
+    const piece=editor.current().edit[editor.here()]
+    if (!piece || piece.isRemoved || batch.checked) {
+      status.textContent=t('일괄 편집을 끄고 남긴 조각을 선택하세요.','Turn off batch and select a kept piece.')
+      return
+    }
+    let cues:Recipe['captions']
+    try {
+      cues=parseRecipe(raw.value.trim() || '{"version":1}',piece.to-piece.from).captions
+    } catch {
+      status.textContent=t('편집안 JSON을 확인하세요.','Check the edit plan JSON.')
+      return
+    }
+    if(!cues.length)cues=transcript(piece)
+    if(!cues.length){
+      status.textContent=t('자막을 불러오거나 자동 자막을 먼저 만드세요.','Import or generate captions first.')
+      return
+    }
+    const legend=document.createElement('legend')
+    legend.textContent=t('체크한 줄의 영상과 소리를 제외합니다','Exclude video and audio for checked lines')
+    linesBox.append(legend)
+    for(const cue of cues){
+      const label=document.createElement('label')
+      const box=document.createElement('input')
+      box.type='checkbox'
+      label.append(box,' '+cue.from.toFixed(2)+'–'+cue.to.toFixed(2)+'s · '+cue.text)
+      linesBox.append(label)
+    }
+    linesBox.hidden=false
+    linesBox.querySelector('input')!.focus()
+  }
+  linesBox.oninput=event=>{event.stopPropagation();void review('',false,true)}
+  button('review').onclick = () => review(request.value.trim(),false,!linesBox.hidden)
+  async function review(message: string, transcription = false, useLines=false) {
+    if(useLines)clearPlan()
+    else reset()
     const token = generation
     const state = editor.current()
     const index = editor.here()
@@ -594,7 +708,7 @@ export function bindAI(editor: Editor) {
           if (clip.isRemoved) continue
           const media = editor.videoOf(clip)
           const rule = suggest(q,clip.to-clip.from,transcript(clip))
-          const quiet = /무음|silence/i.test(q)
+          const quiet = wantsSilence(q)
           if (quiet && media.source.audio.length !== 1) throw Error()
           const gaps = quiet ? await quietParts(media,clip) : []
           const keep = subtract(rule.keep,gaps.map(([a,b])=>[a-clip.from,b-clip.from]))
@@ -619,23 +733,30 @@ export function bindAI(editor: Editor) {
         return findShorts(raw.value)
       }
       const input = parseRecipe(raw.value.trim() || '{"version":1}',duration)
-      const local = q ? suggest(q,duration,input.captions.length ? input.captions : transcript(piece)) : input
+      const transcriptCues=input.captions.length ? input.captions : transcript(piece)
+      const local = q ? suggest(q,duration,transcriptCues) : input
       const plan = { ...input, portrait: local.portrait || input.portrait }
       const selected = q ? input.keep.flatMap(([a,b]) => local.keep.flatMap(([x,y]): Recipe['keep'] =>
         x < b && y > a ? [[Math.max(x,a),Math.min(y,b)]] : [])) : input.keep
       if (!selected.length || selected.length > 200) throw Error('Empty or excessive selection')
-      const quiet = /무음|silence/i.test(q)
+      const quiet = wantsSilence(q)
       if (quiet && video.source.audio.length !== 1) throw Error('Audio')
       const gaps = quiet ? await quietParts(video,piece) : []
-      const keep = subtract(selected,gaps.map(([a,b]) => [a-from,b-from]))
+      const excluded:Recipe['keep']=gaps.map(([a,b]) => [a-from,b-from])
+      if(useLines)linesBox.querySelectorAll('input').forEach((box,i)=>{
+        const cue=transcriptCues[i]!
+        if(box.checked)excluded.push([cue.from,cue.to])
+      })
+      const keep = subtract(selected,excluded)
       const next = assemble(state.edit,index,keep,video.pictureLength)
       if ((next !== state.edit || plan.portrait) && !await editor.canCut(video)) throw Error('Codec')
       if (token !== generation) return
       const cues = plan.captions.map(c => ({...c,from:c.from+from,to:c.to+from}))
       const seconds = keep.reduce((s,[a,b])=>s+b-a,0)
       status.textContent = t('남길 구간','Keep') + ' · ' + seconds.toFixed(2) + 's' + (plan.portrait ? t(' · 전체 영상 9:16',' · Entire project 9:16') : '')
-      preview.textContent = keep.map(([a,b])=>a+' – '+b+'s').concat(plan.captions.map(c=>c.from+'s '+c.text)).join('\n')
-      release = compare(monitor,video.file,from,duration,{...plan,keep},t)
+      const shown=transcriptCues.filter(c=>keep.some(([a,b])=>c.from<b && c.to>a))
+      preview.textContent = keep.map(([a,b])=>a+' – '+b+'s').concat(shown.map(c=>c.from+'s '+c.text)).join('\n')
+      release = compare(monitor,video.file,from,duration,{...plan,keep,captions:transcriptCues},t)
       if (message) {
         const row = document.createElement('li')
         const reply = document.createElement('strong')
@@ -658,7 +779,7 @@ export function bindAI(editor: Editor) {
         button('caption-shorts').onclick = () => apply(true)
       }
     } catch {
-      if (token === generation) status.textContent = t('요청, JSON, 시간 범위와 미디어 지원 여부를 확인하세요.','Check request, JSON, time bounds and media support.')
+      if (token === generation) status.textContent = useLines ? t('한 프레임 이상 남기고 구간과 요청을 확인하세요.','Keep at least one frame and check the ranges and request.') : t('요청, JSON, 시간 범위와 미디어 지원 여부를 확인하세요.','Check request, JSON, time bounds and media support.')
     }
   }
 }

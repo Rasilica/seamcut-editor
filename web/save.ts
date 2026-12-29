@@ -19,6 +19,7 @@ export interface Saving {
   /** Resolves with the counts, or null when it was stopped. */
   done: Promise<Extract<Answer, { kind: 'done' }> | null>
   stop(): void
+  release(): void
 }
 
 const TYPES: Record<string, string> = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska', webm: 'video/x-matroska' }
@@ -90,6 +91,7 @@ export function save(order: Order | Prepare, onProgress: (done: number) => void)
   try { worker = new Worker(address, { type: 'module' }) }
   catch (error) { URL.revokeObjectURL(address); throw error }
   let stopped = false
+  let retained: { tab: string; id: string } | undefined
   let scratch: { tab: string; id: string } | undefined
   let stop = () => {}
   const done = new Promise<Extract<Answer, { kind: 'done' }> | null>((resolve, reject) => {
@@ -109,7 +111,10 @@ export function save(order: Order | Prepare, onProgress: (done: number) => void)
         if (data.kind === 'failed') return reject(new SaveFailed(data))
         if ('to' in order && !order.collect && typeof order.to === 'string') download(order.to, data.file!)
         // Downloads and prepared clips may still read their backing files.
-        if (data.file) scratch = undefined
+        if (data.file) {
+          if ('step' in order && order.step.mode === 'proxy') retained = scratch
+          scratch = undefined
+        }
         resolve(data)
       } catch (error) {
         reject(error)
@@ -120,5 +125,8 @@ export function save(order: Order | Prepare, onProgress: (done: number) => void)
     URL.revokeObjectURL(address)
     if (scratch) void discardJob(scratch.tab, scratch.id)
   })
-  return { done, stop }
+  return { done, stop, release() {
+    if (retained) void discardJob(retained.tab,retained.id)
+    retained = undefined
+  } }
 }

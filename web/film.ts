@@ -1,3 +1,4 @@
+import {touchPictures, trimPictures} from './thumbnail-cache.ts'
 // What the page shows of a video besides playing it: single pictures, small ones and the sound.
 import { AudioBufferSink, CanvasSink, EncodedPacketSink, InputDisposedError, type InputAudioTrack, type InputVideoTrack } from 'mediabunny'
 import { previewPictures } from './stage.ts'
@@ -51,7 +52,6 @@ const FEWEST = 32
 const HEIGHT = 128
 const LEAST_DISTANCE = 0.05
 const AT_ONCE = 8
-const MOST_KEPT = 600
 
 /**
  * Small pictures of a video, at distances that halve from level to level. They are made only for the
@@ -65,6 +65,7 @@ export class SmallPictures {
   private readonly onMade: () => void
   /** Null where the video has none. */
   private readonly made = new Map<string, HTMLCanvasElement | OffscreenCanvas | null>()
+  private visible = new Set<string>()
   private wanted: Wanted[] = []
   private isReading = false
   private readonly lifetime = new AbortController()
@@ -82,7 +83,9 @@ export class SmallPictures {
   close(): void {
     this.lifetime.abort()
     this.wanted = []
+    for (const canvas of this.made.values()) if (canvas) canvas.width = 0
     this.made.clear()
+    this.visible.clear()
   }
 
   /** The best one there is so far for a time, where one every `distance` seconds is needed. */
@@ -98,6 +101,8 @@ export class SmallPictures {
   async read(times: readonly number[], distance: number): Promise<void> {
     const level = this.levelFor(distance)
     const wishes = new Map(times.map(time => this.wish(level, time)).map(wish => [wish.key, wish]))
+    this.visible = new Set(wishes.keys())
+    touchPictures(this.made, this.visible)
     this.wanted = [...wishes.values()].filter(({ key }) => !this.made.has(key)).sort((a, b) => a.time - b.time)
     if (this.isReading || !this.wanted.length || this.lifetime.signal.aborted) return
     this.isReading = true
@@ -127,7 +132,7 @@ export class SmallPictures {
         this.made.set(wishes[i++]!.key, picture?.canvas ?? null)
       }
     }
-    for (const key of this.made.keys()) if (this.made.size > MOST_KEPT) this.made.delete(key)
+    trimPictures(this.made, this.visible)
     this.onMade()
   }
 

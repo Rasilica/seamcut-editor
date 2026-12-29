@@ -1,3 +1,8 @@
+import {planOf,partOf} from 'seamcut-timeline'
+import {validStem} from './dual.ts'
+import {validTone} from './tone.ts'
+import { validGain } from './automation.ts'
+import { validLinks } from './mix.ts'
 import { activeSounds, checkStyle, checked } from 'seamcut/editor'
 import { validate } from 'seamcut-compose'
 import type { Kept } from './keep.ts'
@@ -67,6 +72,31 @@ function validateProject({ files, edit, view, words = [], background = [], inset
     checkStyle(word)
   }
   if (view !== undefined) checked(view)
+  const plan=planOf(edit)
+  const owners = new Set<number>()
+  for (const audio of background) {
+    requireValid(audio.stem===undefined || (validStem(audio.stem) && audio.mainId===undefined))
+    requireValid(audio.skipped===undefined || (typeof audio.skipped==='boolean' && audio.stemId!==undefined))
+    if(audio.stemId!==undefined){
+      const owner=edit.find(p=>p.id===audio.stemId)
+      requireValid(!!owner && !!audio.stem && audio.link===undefined && !!audio.skipped===owner.isRemoved)
+      const part=partOf(plan,owner)
+      requireValid((view?.speed??1)===1 && (audio.offset??0)===owner.from && audio.duration===owner.to-owner.from &&
+        Math.abs(audio.at-(part ? part.at+(owner.from-part.from) : 0))<1e-7)
+      const file=files[owner.source]!
+      const step=file.steps?.at(-1)
+      requireValid(file.name===audio.name && file.size===audio.size && file.sample===audio.sample &&
+        step?.mode==='mix' && step.levels?.[0]===0 && step.levels[1]===0 && step.from===audio.stem.from && step.to===audio.stem.to)
+    }
+    requireValid(validGain(audio.gainKeys) && (audio.eq===undefined || validTone(audio.eq)))
+    if (audio.mainId === undefined) continue
+    const piece = edit.find(p => p.id === audio.mainId)
+    requireValid(!!piece && !owners.has(piece.id) && audio.link === undefined && piece.volume === 0)
+    const file = files[piece.source]!
+    requireValid(audio.name === file.name && audio.size === file.size && audio.sample === file.sample)
+    owners.add(piece.id)
+  }
+  requireValid(validLinks(insets, background))
   for (const { locked, off } of [...insets, ...background]) {
     requireValid((locked === undefined || typeof locked === 'boolean') && (off === undefined || typeof off === 'boolean'))
   }
@@ -98,4 +128,25 @@ export function encodeProject(project: Kept): string {
 export function fits(project: Kept, videos: readonly { length: number }[]): boolean {
   return videos.length === project.files.length && project.edit.every(({ source, to }) =>
     videos[source] !== undefined && to <= videos[source]!.length + .001)
+}
+
+// Validate local history without losing file handles or imposing the JSON import size limit.
+export function validCopy<T extends Kept>(copy:T|undefined):T|undefined {
+  if (!copy) return
+  try {
+    const strip = <F extends {handle?: FileSystemFileHandle|undefined}>({handle:_,...rest}:F) => rest
+    validateProject({...copy,files:copy.files.map(strip),background:(copy.background??[]).map(strip),insets:(copy.insets??[]).map(strip)})
+    return copy
+  } catch (error) {
+    console.warn('Invalid local edit history',error)
+    return
+  }
+}
+
+// The chooser uses the same order as restore: sources, sounds, then pictures.
+export function retryMissing(copy:Kept, found:readonly boolean[]):Kept {
+  const retry = <T extends {handle?: FileSystemFileHandle|undefined}>(items:readonly T[], offset:number) =>
+    items.map((file,i)=>found[offset+i] ? file : {...file,handle:undefined})
+  return {...copy,files:retry(copy.files,0),background:retry(copy.background??[],copy.files.length),
+    insets:retry(copy.insets??[],copy.files.length+(copy.background?.length??0))}
 }

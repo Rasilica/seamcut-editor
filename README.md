@@ -1,4 +1,4 @@
-<h1 align="center">Seamcut editor</h1>
+<h1 align="center"><img src="web/icon.svg" width="36" alt=""> Seamcut editor</h1>
 <p align="center">Cut, join and caption videos in your browser without uploading them.</p>
 <p align="center">
   <img alt="release v0.1.0-beta.2" src="https://img.shields.io/badge/release-v0.1.0--beta.2-087f70?style=flat-square">
@@ -15,11 +15,39 @@
   <a href="README.ko.md">한국어</a>
 </p>
 
+[30-second silent demo](docs/demo.mp4) · [Mac launcher](tools/setup.md)
+
+## Which version should I use?
+
+**Open editor** and **Download ZIP** point to beta 2. The `main` branch contains **RC20**, a preview for local testing. Follow the source build instructions below to try it.
+
 ## First edit
 
 1. [Open the editor](https://rasilica.github.io/seamcut-editor/) and try the sample or open a video. Preview starts muted.
 2. Press **G** to go to a time and **← / →** to step by frame. Press **I** on the first frame and **O** on the last, then choose **Keep only range**.
 3. Use **Save project** to keep your edits as JSON. Choose **Export video** and a different file from the original. The exported video can include audio.
+
+## What's new in RC20
+
+- **Timeline** — Drag either edge of a main clip to snap to the playhead or another track boundary. Hold Alt to bypass snapping.
+- **Recovery** — If the latest autosave is invalid, the editor checks the previous copy. Keep the original media.
+- **Transcript editing** — Removing a caption interval also cuts the corresponding video and audio. Preview the edit before applying it.
+
+We requested the first 0.25 seconds of 100 test MP4s. For 89 outputs, we verified a readable first frame and a positive duration. Nine files required a separate keyframe copy test because of an encoder mismatch. All nine passed that test, but cuts can shift to a nearby keyframe. One interlaced and one 10-bit file were rejected.
+
+### Audio tracks and VP9
+
+**Two-track editing** — In the speed and audio mix panel choose Separate into editable audio tracks for a 1× original piece without transitions. Two mono or stereo tracks may mix 44.1 and 48 kHz. This re-encodes the piece, adds independent audio rows and enables the project-wide master limiter. Newly separated tracks follow moves, splits, trims, exclusions and ripple deletes. Use Unlink from main in track tools before independent moves or speed changes. Previously independent tracks stay independent. Adjust gain, EQ, solo, mute, locks and keyframes per row. Fade both ends requires no existing keys. Reconnect the original on restore. Mix two audio tracks renders one track and can clip above 100% combined.
+
+**VP9 import** — With your consent, the browser converts VP9 in WebM, MKV or MP4 to an H.264 MP4 editing copy. Use one SDR video track up to 4K UHD (3840×2160) and up to two audio tracks. Both are saved as separate AAC tracks. Waveforms, background mixing and effects use the first track. Detaching and auto-ducking are unavailable with two tracks. Videos over 60 seconds or above 1080p require browser temporary storage. Press Stop or Esc to cancel conversion. Quality may change. Keep the original to reopen the project. Import stops if the browser cannot convert all video and audio tracks.
+
+This build adds an English and Korean tour with privacy controls. Click **Seamcut** in the editor to open it. Optional counts stay in the browser. Feedback becomes public only if you paste it into GitHub and submit it. The published beta 2 ZIP does not include the new launcher.
+
+### Workspace and preview proxy
+
+Open Workspace & keys (?) to dock the desktop inspector on either side and select S, B or C for splitting. Focus mode and drawer collapse are saved in this browser too. Enter still splits and Ctrl/⌘+S saves the project.
+
+Choose Preview proxy in the media drawer to create a temporary copy of the current source with its long edge capped at 640 px. Click again to cancel or remove it. Timing and exports use the original. One proxy is active at a time and is not saved in the project. Requires 8-bit SDR, browser codec support and temporary storage. If autosave fails, retry or save a project file.
 
 ## What's new in beta 2
 
@@ -82,17 +110,19 @@ flowchart LR
 <details>
 <summary>Build from source · Node.js 22.18+</summary>
 
-Start in the extracted `beta2/Seamcut` directory.
+For RC20, start at the root of this repository. Set the path to the packages folder from the extracted beta 2 ZIP.
 
 ```sh
-cd source/seamcut-editor
-npm install --no-save ../../packages/*.tgz
+PACKAGES="/path/to/beta2/Seamcut/packages"
+npm install --no-save "$PACKAGES"/*.tgz
 npm run build
 npm run page
 python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 ```
 
 </details>
+
+[Open RC20](http://127.0.0.1:8080/)
 
 ## Known limits
 

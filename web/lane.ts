@@ -9,11 +9,12 @@ interface Span {
 }
 
 interface OnLane<Bar> {
+  guides?(): readonly number[]
   needle(): number
   info(bar: Bar): { id: number; text: string; isTrack?: boolean | undefined }
   labelOf(bar: Bar): string
   choose(bar: Bar, time: number): void
-  pull(bar: Bar, side: Side | null, time: number): void
+  pull(bar: Bar, side: Side | null, time: number, y: number): void
   /** Leaves it as it was shown last, or as it was before. */
   letGo(isDone: boolean): void
   nudge(bar: Bar, by: -1 | 1, isFar: boolean): void
@@ -28,6 +29,7 @@ interface Drag<Bar> {
   readonly bar: Bar
   readonly side: Side | null
   readonly pointer: number
+  readonly y: number
   readonly x: number
   isMoving: boolean
 }
@@ -50,17 +52,18 @@ export class Lane<Bar extends Span> {
       this.boxes.get(bar.key)?.focus({ preventScroll: true })
       place.setPointerCapture(event.pointerId)
       const side = (event.target as HTMLElement).dataset['side'] as Side | undefined
-      this.drag = { bar, side: side ?? null, pointer: event.pointerId, x: event.clientX, isMoving: false }
+      this.drag = { bar, side: side ?? null, pointer: event.pointerId, x: event.clientX, y:event.clientY, isMoving: false }
     }
     place.onpointermove = event => {
       const { drag } = this
       if (drag?.pointer !== event.pointerId) return
       const way = event.clientX - drag.x
-      drag.isMoving ||= Math.abs(way) >= LEAST_WAY
+      drag.isMoving ||= Math.abs(way) >= LEAST_WAY || (place.id === 'tracks' && !drag.side && Math.abs(event.clientY-drag.y)>=LEAST_WAY)
       if (!drag.isMoving || drag.bar.locked) return
       const time = drag.bar.at + (drag.side === 'to' ? drag.bar.length : 0) + way / this.scale
       const enabled = !event.altKey && (document.getElementById('snap') as HTMLInputElement).checked
-      on.pull(drag.bar, drag.side, this.snap(drag, time, enabled))
+      const vertical = place.id === 'tracks' && !drag.side && Math.abs(way) < LEAST_WAY
+      on.pull(drag.bar, drag.side, vertical ? drag.bar.at : this.snap(drag, time, enabled), event.clientY)
     }
     place.onpointerup = event => {
       if (this.drag?.pointer !== event.pointerId) return
@@ -207,6 +210,7 @@ export class Lane<Bar extends Span> {
     if (enabled) {
       check(this.on.needle())
       check(0)
+      for(const seam of this.on.guides?.()??[]) check(seam)
       for (const other of this.bars) if (other.key !== bar.key) {
         check(other.at)
         check(other.at + other.length)

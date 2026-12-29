@@ -10,9 +10,9 @@ export function visibleArt(data:Uint8ClampedArray){
   return Math.min(bright,dim)>data.length/800
 }
 
-export function splitFilm(edit:Edit){
+export function splitFilm(edit:Edit,times=[0,5,10,15]){
   const index=edit.length-1
-  return cutAt(cutAt(edit,index,10),index,5)
+  return cutAt(cutAt(edit,index,times[2]!),index,times[1]!)
 }
 
 export const motions=['orbit','bars','wave','knot','crystal','rings'] as const

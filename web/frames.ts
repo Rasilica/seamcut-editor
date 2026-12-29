@@ -1,3 +1,7 @@
+import { AudioBufferSink } from 'mediabunny'
+import { speechPCM } from './quiet.ts'
+import type { Video } from './video.ts'
+
 export function sceneTimes(duration:number) {
   const step = Math.max(.5,duration/120)
   return Array.from({length:Math.min(120,Math.floor(duration/step))},(_,i)=>(i+.5)*step)
@@ -43,7 +47,25 @@ export async function scenes(file:File, from:number, to:number, signal:AbortSign
   return sceneCuts(samples,times[1]!-times[0]!)
 }
 
-export async function trackFaces(file:File,from:number,to:number,signal:AbortSignal,cuts:readonly number[]=[]) {
+// shortcut: energy and zero crossings can include music. Use a trained VAD for noisy mixes.
+export function voiceMask(pcm:Int16Array,count:number) {
+  return Array.from({length:count},(_,i)=>{
+    let active=0
+    const end=Math.min(pcm.length,(i+1)*8000)
+    for(let start=i*8000;start+320<=end;start+=320){
+      let energy=0,crossings=0
+      for(let j=start;j<start+320;j++){
+        energy+=pcm[j]!**2
+        if(j>start && (pcm[j]!<0)!==(pcm[j-1]!<0))crossings++
+      }
+      if(energy>320*160**2 && crossings>=3 && crossings<=120)active++
+    }
+    return active>=4?'1':'0'
+  }).join('')
+}
+
+export async function trackFaces(video:Video,from:number,to:number,signal:AbortSignal,cuts:readonly number[]=[]) {
+  const {file,source}=video
   const count = Math.min(120,Math.max(1,Math.floor((to-from)*2)))
   const times = Array.from({length:count},(_,i)=>Math.min((to-from)/2+i*.5,i*.5+.25))
   const body = new Uint8Array(count*224*224)
@@ -59,21 +81,44 @@ export async function trackFaces(file:File,from:number,to:number,signal:AbortSig
       body[origin+y*224+x] = (data[i]!*3+data[i+1]!*6+data[i+2]!)/10
     }
   })
-  const response = await fetch('/api/faces',{method:'POST',body,signal,redirect:'error',
-    headers:{'Content-Type':'application/octet-stream'}})
+  const headers:Record<string,string>={'Content-Type':'application/octet-stream',
+    'X-Face-Cuts':JSON.stringify(cuts.map(t=>Math.ceil(t*2)).filter(i=>i>0 && i<count))}
+  if(source.audio.length===1){
+    try {
+      const sink=new AudioBufferSink(source.audio[0]!)
+      const pcm=await speechPCM(sink.buffers(from,to),from,to,signal)
+      headers['X-Face-Voice']=voiceMask(pcm,count)
+    } catch {
+      // Keep visual tracking when the browser cannot decode this audio track.
+      signal.throwIfAborted()
+    }
+  }
+  const response = await fetch('/api/faces',{method:'POST',body,signal,redirect:'error',headers})
   if (!response.ok) throw Error('Face helper unavailable')
   const values:unknown = await response.json()
   if (!Array.isArray(values) || values.length!==count ||
       !values.every(x=>x===null || (Number.isFinite(x) && x>=0 && x<=1))) throw Error('Invalid tracking')
+  return facePath(values,cuts,width)
+}
+
+export function facePath(values:readonly (number|null)[], cuts:readonly number[], width:number) {
   if (values.every(x=>x===null)) return undefined
-  let last = .5
+  const position=(x:number)=>Math.max(0,Math.min(1,.5+(x-.5)*224/width))
   return values.map((x,i)=>{
-    if (!i || cuts.includes(i/2)) {
-      const end = cuts.find(t=>t>i/2) ?? Infinity
-      last = values.slice(i,end*2).find(v=>v!==null) ?? .5
+    if(x!==null)return position(x)
+    const start=Math.ceil(2*(cuts.findLast(t=>t<=i/2)??0))
+    const end=Math.ceil(2*(cuts.find(t=>t>i/2)??Infinity))
+    let left=i-1,right=i+1
+    while(left>=start && values[left]===null)left--
+    while(right<end && values[right]===null)right++
+    const a=left>=start?values[left]:null
+    const b=right<end?values[right]:null
+    if(a!=null && b!=null && (right-left<=3 || (right-left<=5 && Math.abs(a-b)<.08))){
+      return position(a+(b-a)*(i-left)/(right-left))
     }
-    last = x ?? last
-    return Math.max(0,Math.min(1,.5+(last-.5)*224/width))
+    if(a!=null && i-left===1)return position(a)
+    if(b!=null && right-i===1)return position(b)
+    return .5
   })
 }
 
@@ -82,8 +127,8 @@ export function frames(file: File, from: number, to: number, signal: AbortSignal
     ctx=>ctx.canvas.toDataURL('image/jpeg',.8).split(',')[1]!)
 }
 
-export async function thumbnail(file:File,time:number,signal:AbortSignal) {
-  const [image] = await sample(file,0,[time],signal,192,ctx=>ctx.canvas)
+export async function thumbnail(file:File,time:number,signal:AbortSignal,size=192) {
+  const [image] = await sample(file,0,[time],signal,size,ctx=>ctx.canvas)
   return image!
 }
 

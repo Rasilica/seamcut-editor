@@ -66,8 +66,18 @@ export function subtract(keep: Span[], gaps: Span[]): Span[] {
   return spans
 }
 
+export function wantsSilence(request:string) {
+  return !/["“”]/.test(request) && /무음|silence/i.test(request)
+}
+
 export function suggest(request: string, duration: number, captions: Cue[]): Recipe {
   const q = request.toLowerCase()
+  if (/["“”]/.test(q)) {
+    const phrase = (q.match(/^(?:(?:remove|delete)\s+"([^"]+)"|"([^"]+)"\s*(?:삭제|제거)|“([^”]+)”\s*(?:삭제|제거))$/)?.slice(1).find(Boolean) ?? '').trim()
+    check(phrase)
+    const gaps = captions.filter(c=>c.text.toLowerCase().includes(phrase)).map(({from,to}):Span=>[from,to])
+    return {version:1,keep:subtract([[0,duration]],gaps),captions,portrait:false}
+  }
   const shorts = /쇼츠|shorts?|하이라이트|highlight/.test(q)
   const portrait = shorts || /세로|9:16|portrait/.test(q)
   const duplicate = /중복|반복|duplicate/.test(q)
