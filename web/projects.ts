@@ -1,3 +1,4 @@
+import { bundle, unpack } from './bundle.ts'
 import { ask } from './files.ts'
 import { forget, preservePending, recall, type Kept } from './keep.ts'
 import { beforeLeave } from './film.ts'
@@ -8,7 +9,8 @@ interface Editor {
   pause(): void
   afterEdit(command: () => void): () => void
   snapshot(): Kept
-  load(project: Kept): Promise<boolean>
+  media(): File[]
+  load(project: Kept, media?: File[]): Promise<boolean>
   tell(message: string): void
   text: Record<string, string>
 }
@@ -73,6 +75,15 @@ export function projects(editor: Editor) {
     }
   })
 
+  button('save-bundle').onclick = editor.afterEdit(() => {
+    try {
+      const project = editor.snapshot()
+      const name = project.files[0]!.name.replace(/\.[^.]*$/, '').slice(0, 160)
+      download(name + '.seamcut', bundle(project, editor.media()))
+      tell(text.bundleSaved!)
+    } catch { tell(text.projectFailed!) }
+  })
+
   const clear = () => {
     pending = undefined
     panel.hidden = true
@@ -86,6 +97,11 @@ export function projects(editor: Editor) {
     try {
       const [file] = await ask(document.getElementById('project-input') as HTMLInputElement)
       if (!file) return
+      if (/\.seamcut$/i.test(file.name)) {
+        const { project, media } = await unpack(file)
+        if (await editor.load(project, media)) tell(text.projectLoaded!)
+        return
+      }
       if (file.size > MAX_PROJECT) return failed()
       pending = parseProject(await file.text())
       document.getElementById('project-names')!.textContent = fileNames(pending).join(', ')

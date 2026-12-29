@@ -46,3 +46,38 @@ class Capabilities(unittest.TestCase):
             thread.start()
             with urllib.request.urlopen(f'http://127.0.0.1:{server.server_port}/api/providers',timeout=3) as res:
                 self.assertEqual(json.load(res),['codex'])
+
+    def test_diagnostics(self):
+        from http.client import HTTPConnection
+        from contextlib import closing
+        from threading import Thread
+        import serve_ai, json
+        with serve_ai.server(None, port=0, studio=['codex']) as server:
+            Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                def check(headers=None):
+                    with closing(HTTPConnection('127.0.0.1', server.server_port, timeout=3)) as conn:
+                        conn.request('GET', '/api/diagnostics', headers=headers or {})
+                        response = conn.getresponse()
+                        return response.status, response.read()
+                self.assertEqual(check({'Origin':'https://example.org'})[0],403)
+                self.assertEqual(check({'Host':'example.org'})[0],403)
+                with patch('shutil.which', side_effect=lambda name: '/private/bin/'+name if name=='codex' else None):
+                    self.assertEqual(json.loads(check()[1]),{'claude':'missing','codex':'ready'})
+                with patch('shutil.which', return_value='/private/bin/cli'):
+                    self.assertEqual(json.loads(check()[1])['claude'],'disabled')
+            finally:
+                server.shutdown()
+
+class OfflineCheck(unittest.TestCase):
+    def test_check(self):
+        from io import StringIO
+        for ready in (False, True):
+            with patch('sys.argv',['start','--check']), patch('sys.stdout',new_callable=StringIO) as log, \
+                 patch('setup_ai.Path.is_file',return_value=ready), patch('shutil.which',return_value=None), \
+                 patch('builtins.input',side_effect=AssertionError), patch('subprocess.run',side_effect=AssertionError), \
+                 patch('webbrowser.open',side_effect=AssertionError):
+                app.main()
+                self.assertIn('Site OK' if ready else 'Missing site',log.getvalue())
+                self.assertIn('CLI',log.getvalue())
+                self.assertIn('Whisper',log.getvalue())

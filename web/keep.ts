@@ -22,6 +22,7 @@ export interface KeptFile {
 }
 
 export interface Kept {
+  readonly marks?: number[]
   readonly files: readonly (KeptFile & { readonly steps?: readonly Step[] })[]
   readonly edit: Edit
   readonly view?: View
@@ -144,16 +145,29 @@ export function describeFile({ file, handle, origin }: Chosen) {
 }
 
 export interface Work {
+  readonly marks: number[]
   readonly edit: Edit; readonly words: AllWords
   readonly insets: readonly Inset[]
   readonly background: readonly Layer[]
   readonly view: View
 }
 
+const usedSources = (work: Work) => [...new Set(work.edit.map(piece => piece.source))].sort((a, b) => a - b)
+const sourceFile = (one: Chosen) => one.origin?.file ?? one.file
+
+export function projectMedia(work: Work, videos: readonly Chosen[]) {
+  return [
+    ...usedSources(work).map(i => sourceFile(videos[i]!)),
+    ...work.background.map(({file}) => sourceFile(originals.get(file)?.source ?? {file})),
+    ...work.insets.map(({file}) => file),
+  ]
+}
+
 export function snapshot(work: Work, videos: readonly Chosen[]): Kept {
-  const used = [...new Set(work.edit.map(piece => piece.source))].sort((a, b) => a - b)
+  const used = usedSources(work)
   const map = new Map(used.map((source, index) => [source, index]))
   return {
+    ...(work.marks.length && { marks: work.marks }),
     files: used.map(index => describeFile(videos[index]!)),
     edit: work.edit.map(piece => ({ ...piece, source: map.get(piece.source)! })),
     words: work.words.filter(word => map.has(word.source)).map(word => ({ ...word, source: map.get(word.source)! })),
@@ -172,10 +186,10 @@ export function describeLayer({ file, ...settings }: Layer) {
 }
 
 /** Ask for missing videos, images and sound files together, in any order. */
-export async function restore(last: Kept, askAgain: (missing: string[], retry?: Kept) => void, lost: (names: string[], ambiguous?: boolean) => void, tell: (message: string) => void) {
+export async function restore(last: Kept, askAgain: (missing: string[], retry?: Kept) => void, lost: (names: string[], ambiguous?: boolean) => void, tell: (message: string) => void, media?: File[]) {
   const { files, background = [], insets = [] } = last
   const all = [...files, ...background, ...insets]
-  const again = await Promise.all(all.map(({ handle }) => handle ? reopen(handle) : null))
+  const again = media?.map(file => ({file})) ?? await Promise.all(all.map(({ handle }) => handle ? reopen(handle) : null))
   const found = again.map((one, i) => one && isSame(one.file, all[i]!) ? one : null)
   const missing = all.filter((_, i) => !found[i])
   if (missing.length) {

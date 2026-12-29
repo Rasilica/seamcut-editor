@@ -1,3 +1,7 @@
+import { roughCut } from './interchange.ts'
+import { cutLine } from './transcript.ts'
+import { bindFindWords } from './find-words.ts'
+import { MAX_MARKS, adjacent, drawMarks, rippleTrim, toggleMark } from './precision.ts'
 import { follow } from './follow.ts'
 import { originals } from './stems.ts'
 import { neutral } from './master.ts'
@@ -27,15 +31,15 @@ import {
 import { ask, onChoose, onDrop, type Chosen } from './files.ts'
 import type { Picture } from './film.ts'
 import { projects, offerToGoOn, onLeave } from './projects.ts'
-import { fits } from './project.ts'
-import { keep, restore, snapshot, type Kept, type Work } from './keep.ts'
+import { encodeProject, fits } from './project.ts'
+import { keep, projectMedia, restore, snapshot, type Kept, type Work } from './keep.ts'
 import { validRows, syncPair, soloing, audible } from './mix.ts'
 import { mixer } from './rack.ts'
 import { Tracks, measureTracks } from './tracks.ts'
 import { Lane } from './lane.ts'
 import { foresee, UNKNOWN, whileCurrent } from './outcome.ts'
 import { Overlay } from './overlay.ts'
-import { prepareExport, save, SaveFailed, tidy } from './save.ts'
+import { download, prepareExport, save, SaveFailed, tidy } from './save.ts'
 import { Stage } from './stage.ts'
 import { Strip } from './strip.ts'
 import { readSubtitles, subtitleSource } from './subtitles.ts'
@@ -67,7 +71,7 @@ const position = element<HTMLInputElement>('position')
 const fileInput = element<HTMLInputElement>('file')
 const redraw = (work: Work) => changed(work.view) || work.insets.some(layer => !layer.off)
 let videos: readonly Video[] = []
-let work = startWith<Work>({ edit: [], words: [], background: [], insets: [], view: original })
+let work = startWith<Work>({ marks: [], edit: [], words: [], background: [], insets: [], view: original })
 let plan: Plan = []
 // Undo can revisit the same Work object while a different version is being committed.
 let uncommitted: Promise<void> | undefined
@@ -346,13 +350,13 @@ function closeProject(): void {
   cancelSeeks()
 }
 
-function begin(opened: readonly Video[], edit: Edit, words: AllWords = [], background: readonly Layer[] = [], view = original, insets: readonly Inset[] = []): void {
+function begin(opened: readonly Video[], edit: Edit, words: AllWords = [], background: readonly Layer[] = [], view = original, insets: readonly Inset[] = [], marks: number[] = []): void {
   closeProject()
   videos = opened
   now = 0
   rack.reset()
   tracks.reset()
-  work = startWith({ edit, words, background, view, insets })
+  work = startWith({ edit, words, background, view, insets, marks })
   uncommitted = undefined
   showAutosave()
   chosen = null
@@ -389,14 +393,14 @@ async function addChosen(chosen: readonly Chosen[], mode: 'add' | 'replace' | 's
   if (!status.textContent) tell(text.added(opened.length))
 }
 
-async function goOn(last: Kept, trigger = button('go-on')): Promise<boolean> {
+async function goOn(last: Kept, trigger = button('go-on'), media?: File[]): Promise<boolean> {
   const before = work.now
   const activeEdit = isWorking()
   if (!saving.hidden) return false
   const found = await restore(last, (names, retry) => {
     tell(text.chooseAgain([...new Set(names)]))
     if (retry) trigger.onclick = () => void goOn(retry, trigger).catch(describe)
-  }, (names, ambiguous) => tell(ambiguous ? text.page.ambiguousSource! : text.notThese(names)), tell)
+  }, (names, ambiguous) => tell(ambiguous ? text.page.ambiguousSource! : text.notThese(names)), tell, media)
   if (!found) return false
   const tooShort = await measureTracks(found)
   if (tooShort !== undefined) return tell(text.trackTooShort(tooShort)), false
@@ -408,7 +412,7 @@ async function goOn(last: Kept, trigger = button('go-on')): Promise<boolean> {
   }
   if (!mayReplace()) return closeVideos(opened), false
   document.body.classList.add('working')
-  begin(opened, last.edit, last.words, found.layers, checked(last.view ?? original), found.insets)
+  begin(opened, last.edit, last.words, found.layers, checked(last.view ?? original), found.insets, last.marks)
   return true
 }
 
@@ -551,7 +555,7 @@ const requestCut = () => { tell(''); ready(cuts.requestCut) }
 const afterCut = (command: () => void) => () => ready(cuts.afterCut(command))
 const afterEdit = (command: () => void, scope: 'history' | 'save' = 'history') => () => afterCommands(cuts.afterCut(command, scope))
 const takeOut = afterCut(toggleHere), goBack = afterEdit(() => travel(undo)), goForward = afterEdit(() => travel(redo))
-async function cutHere(): Promise<CutResult | void> {
+async function cutHere(side?: Side): Promise<CutResult | void> {
   const { index, time } = placeAt(edit(), now)
   const piece = edit()[index]
   const before = now
@@ -561,6 +565,15 @@ async function cutHere(): Promise<CutResult | void> {
   const at = await placeToCut(video, time)
   const current = edit().findIndex(({ id }) => id === piece.id)
   if (!videos.includes(video) || current < 0) return
+  if (side) {
+    if (now !== before || edit()[current] !== piece) return
+    const shortened = rippleTrim(edit(), current, at, side)
+    if (shortened === edit()) return tell(text.noPlace), 'unchanged'
+    change(shortened, timeOfEnd(shortened, current, side))
+    if (edit() !== shortened) return
+    tell(text.trimmed(clock(lengthOf(shortened.filter(p => !p.isRemoved)), DIGITS)))
+    return 'moved'
+  }
   const next = cutAt(edit(), current, at)
   if (next === edit()) return tell(text.noPlace), 'unchanged'
   const isStillThere = Math.abs(now - before) < video.pictureLength
@@ -711,12 +724,52 @@ async function addSubtitles(files: readonly File[], incoming: readonly File[] = 
   if (notices.length) tell(notices.join(' '))
 }
 
+for (const format of ['premiere','finalcut'] as const) {
+  button(format).onclick = afterEdit(() => {
+    if (work.now.view.speed !== 1) return tell(text.page.cutLimits!)
+    try {
+      const xml = roughCut(edit(), videos, format)
+      download(format==='premiere'?'Seamcut.xml':'Seamcut.fcpxml', new Blob([xml], {type:'application/xml'}))
+    } catch (error) {
+      console.warn(error)
+      tell(text.page.cutLimits!)
+    }
+  }, 'save')
+}
+
+button('cut-line').onclick = afterCut(() => {
+  const cue = wordsHere()
+  if (!cue) return
+  stage.pause()
+  const state = work.now, at = now
+  void isFreeToCut(videoOf(cue)).then(ok => {
+    if (state !== work.now || now !== at || wordsHere() !== cue) return
+    const next = ok ? cutLine(edit(), words(), cue, at) : edit()
+    if (next === edit()) return tell(text.noPlace)
+    change(next, at)
+  }).catch(describe)
+})
+
+const refreshSearch = bindFindWords(() => barsOf(edit(), words()), words, bar => goToWords(bar, bar.at),
+  next => {
+    encodeProject(snapshot({ ...work.now, words: next }, videos))
+    stage.pause()
+    changeWords(next)
+  }, text.page)
+
 function showEdit(): void {
+  refreshSearch()
   const pieces = edit()
   plan = planOf(pieces)
   syncRange()
+  drawMarks(work.now.marks, pieces)
   strip.show(pieces, now)
   list.show(pieces, here())
+  if (!isWorking()) {
+    const removed = pieces.filter(piece => piece.isRemoved).length
+    const step = removed > 1 ? 'practiceSave' : pieces.length > EXAMPLE.cuts.length + 1 ? 'practiceCut' : 'firstSteps'
+    element('practice').textContent = text.page[step]!
+  }
   const isTaken = pieces.some(piece => piece.isRemoved)
   const isOne = pieces.length === 1
   element('pieces').hidden = isOne
@@ -743,7 +796,8 @@ function showEdit(): void {
   showTools()
   drawWave()
   outcome = foresee(videos, parts.map(part => ({ ...part, source: videoOf(part).source })))
-  showOutcome(outcome).catch(describe)
+  element('export-plan').textContent = ''
+  showOutcome(outcome, parts.some(p => p.blend || p.fadeIn || p.fadeOut || p.captions?.length)).catch(describe)
 }
 
 function showTools(): void {
@@ -772,12 +826,20 @@ function showEffects(piece: Piece): void {
   tune.show({ piece, isFirst, isLast, canDraw: canDraw && !fixedSound, canTune: !fixedSound, detached })
 }
 
-async function showOutcome(of: typeof outcome): Promise<void> {
+async function showOutcome(of: typeof outcome, effects: boolean): Promise<void> {
   const [bound, converted, limits] = [element('bound'), element('converted'), element('limits')]
   const found = await whileCurrent(of, () => of === outcome)
   if (!found || of !== outcome) return
   known = found
   const { target, isFree, converted: others, canDraw, fixedSound, problem } = found
+  const ko = lang === 'ko'
+  const mode = redraw(work.now) ? (ko ? '화면 변형·레이어로 전체 영상 재인코딩' : 'Full video re-encode for transforms or overlays')
+    : others.length || effects ? (ko ? '효과 또는 형식 변환 구간 재인코딩' : 'Re-encode effects or converted clips')
+    : isFree ? (ko ? '원본 프레임 복사 우선 · 경계는 재인코딩 가능' : 'Prefer original frames · cut edges may be re-encoded')
+    : (ko ? '키프레임 단위로 복사' : 'Keyframe copy only')
+  if (plan.length && !problem && (canDraw || !redraw(work.now))) {
+    element('export-plan').textContent = (ko ? '내보내기 예상 · ' : 'Expected export · ') + mode
+  }
   bound.hidden = isFree
   const like = videos.find(({ source }) => source === target)
   framing.show(work.now.view, like ?? videos[0]!)
@@ -831,8 +893,9 @@ const currentProject = () => isWorking() ? work.now : null
 const choose = onChoose(fileInput, currentProject, () => tell(text.page.keptEdit!), describe)
 projects({
   ...controls, afterEdit: command => afterEdit(command, 'save'), snapshot: () => snapshot(work.now, videos),
-  load: async project => {
-    if (!await goOn(project)) return false
+  media: () => projectMedia(work.now, videos),
+  load: async (project, media) => {
+    if (!await goOn(project, undefined, media)) return false
     remember()
     return true
   },
@@ -886,6 +949,25 @@ bindJump({ ...controls, plan: () => plan, now: () => now, seek: goTo })
 
 button('fit').onclick = () => strip.fit()
 shortcuts({
+  precision(key) {
+    stage.pause()
+    if (key === 'q' || key === 'w') return ready(() => cuts.requestCut(key === 'q' ? 'from' : 'to'))
+    if (key === 'm') return ready(() => {
+      if (!edit().length) return
+      const marks = toggleMark(work.now.marks, now)
+      if (marks.length > MAX_MARKS) return tell(text.page.markCount! + MAX_MARKS + ' / ' + MAX_MARKS)
+      work = put(work, { ...work.now, marks })
+      showEdit()
+      remember()
+      tell(text.page.markCount! + marks.length)
+    })
+    void relative(() => {
+      const pieces = edit()
+      const points = key.startsWith('arrow') ? pieces.map((_, i) => startOf(pieces, i)) : work.now.marks.filter(at => at < lengthOf(pieces))
+      const at = adjacent(points, now, key === '[' || key === 'arrowup' ? -1 : 1)
+      return targetAt(at ?? now)
+    })
+  },
   pause: () => stage.pause(), jump: by => { stage.pause(); if (Number.isFinite(by)) void relative(() => targetAt(now + by)); else void goTo(by) },
   ripple: () => button('ripple').click(), toggle: takeOut, play: playOrPause, cut: requestCut,
   zoom: by => strip.zoomBy(by * ZOOM_STEP), travel: forward => forward ? goForward() : goBack(),

@@ -135,6 +135,7 @@ export function creator(t:(ko:string,en:string)=>string,pause:()=>void,insert:(f
     </div><fieldset>
       <label>${t('영상 아이디어','Film idea')}<textarea maxlength="1200" rows="3"></textarea></label>
       <select aria-label="CLI"><option value="claude">Claude</option><option value="codex">Codex</option></select>
+      <button type="button" id="check-cli">${t('연결 진단','Check connection')}</button>
       <span id="cli-state" role="status"></span>
       <a href="${t('../about/ko/','about/')}#ai" target="_blank" rel="noopener">${t('AI 연결 방법','AI setup')}</a>
       <div class="direction">

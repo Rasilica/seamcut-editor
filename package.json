@@ -5,6 +5,7 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "test": "npm run page && node --test test/*.test.mjs",
     "build": "tsc --noEmit",
     "page": "node web/build.mjs"
   },

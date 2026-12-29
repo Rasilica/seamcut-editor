@@ -1,5 +1,5 @@
 import type { Layer } from './background.ts'
-import { fadeEnds, validGain, type GainKey } from './automation.ts'
+import { fadeEnds, moveGain, validGain, type GainKey } from './automation.ts'
 
 const ko=document.documentElement.lang==='ko'
 export function showGain(row:HTMLElement, layer:Layer, change:(keys:readonly GainKey[])=>void) {
@@ -19,15 +19,24 @@ export function showGain(row:HTMLElement, layer:Layer, change:(keys:readonly Gai
   select.replaceChildren(new Option(ko?'키프레임 선택':'Select keyframe',''),
     ...keys.map(({time,gain},i)=>new Option((time-offset).toFixed(3)+'s · '+Math.round(gain*100)+'%',String(i))))
   select.disabled=!keys.length
-  remove.disabled=true
+  const move=panel.querySelector<HTMLButtonElement>('.move-key')!
+  move.disabled=remove.disabled=true
   select.onchange=()=>{
-    remove.disabled=!select.value
+    move.disabled=remove.disabled=!select.value
     if (!select.value) return
     const k=keys[Number(select.value)]!
     time.value=String(k.time-offset)
     level.value=String(k.gain*100)
   }
   remove.onclick=()=>change(keys.filter((_,i)=>i!==Number(select.value)))
+  move.onclick=()=>{
+    if (!select.value || !time.reportValidity() || !level.reportValidity()) return
+    const next=moveGain(keys,Number(select.value),{time:offset+time.valueAsNumber,gain:level.valueAsNumber/100})
+    if (next) return change(next)
+    time.setCustomValidity(ko?'이 시각에 이미 키프레임이 있습니다.':'There is already a keyframe at this time.')
+    time.reportValidity()
+    time.setCustomValidity('')
+  }
   panel.querySelector<HTMLButtonElement>('.save-key')!.onclick=()=>{
     if (!time.reportValidity() || !level.reportValidity()) return
     const point={time:offset+time.valueAsNumber,gain:level.valueAsNumber/100}

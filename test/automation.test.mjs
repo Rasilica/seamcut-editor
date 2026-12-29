@@ -31,3 +31,13 @@ test('ducking merges nearby speech, respects source offset and ramps',async()=>{
  assert.equal(keys.length,7)
  assert.deepEqual(duckKeys([[0,4]],3,4),[{time:3,gain:.25},{time:7,gain:.25}])
 })
+
+test('move one source key across another without overwriting or creating points',async()=>{
+ const {moveGain}=await import('../web/automation.ts')
+ const keys=[{time:2,gain:1},{time:4,gain:0}]
+ const target={time:5,gain:.3}
+ assert.deepEqual(moveGain(keys,0,target),[keys[1],target])
+ assert.equal(keys[0].time,2)
+ for(const time of [4,4.00000001,-1,NaN]) assert.equal(moveGain(keys,0,{...target,time}),null)
+ assert.equal(moveGain(keys,2,target),null)
+})

@@ -15,13 +15,18 @@ def options(providers):
     return dict(studio=providers, claude_proof='claude' in providers, claude_shorts='claude' in providers)
 
 
-def speech():
+def speech_files():
     python = HOME / 'voice/bin/python'
     cache = Path.home() / '.cache/huggingface/hub' / ('models--' + MODEL.replace('/', '--'))
     model = next((p.parent for p in (cache/'snapshots').glob('*/weights.npz')
                   if p.is_file() and p.with_name('config.json').is_file()), None)
     ready = HOME / 'voice/installed'
-    if not (python.is_file() and ready.exists() and model):
+    return python, ready, model if python.is_file() and ready.exists() else None
+
+
+def speech():
+    python, ready, model = speech_files()
+    if not model:
         print('Optional Korean captions + face tracking · 한국어 자동 자막과 얼굴 추적')
         print('Install Python packages from PyPI and download Whisper from Hugging Face?')
         if input('패키지와 모델을 설치할까요? [y/N] ').strip().lower() != 'y':
@@ -41,6 +46,16 @@ def main():
     providers = [p for p in ('claude', 'codex') if shutil.which(p)]
     print('CLI ·', ', '.join(providers) or 'none')
     if '--check' in sys.argv:
+        print('Site OK · 편집기 파일 있음' if Path('site/ko/index.html').is_file()
+              else 'Missing site · 실행용 ZIP 전체를 풀고 해당 폴더에서 실행하세요.')
+        print('Login not checked · 로그인 상태는 확인하지 않았습니다.' if providers
+              else 'Optional CLI · AI 편집을 쓰려면 Claude Code 또는 Codex CLI 설치 후 로그인하세요.')
+        if platform.system() != 'Darwin' or platform.machine() != 'arm64':
+            print('Whisper · 자동 설치는 Apple Silicon Mac에서만 지원합니다.')
+        elif speech_files()[2]:
+            print('Whisper files found · 자막 파일 있음. 실행 여부는 확인하지 않았습니다.')
+        else:
+            print('Whisper optional · 한국어 자막 설치는 Seamcut AI.command 실행 후 Y를 누르세요.')
         return
     if not Path('site/ko/index.html').is_file():
         sys.exit('Missing site · 실행용 ZIP의 압축을 모두 풀어 주세요.')

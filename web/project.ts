@@ -1,4 +1,5 @@
 import {planOf,partOf} from 'seamcut-timeline'
+import { MAX_MARKS } from './precision.ts'
 import {validStem} from './dual.ts'
 import {validTone} from './tone.ts'
 import { validGain } from './automation.ts'
@@ -37,9 +38,13 @@ function checkIds(items: readonly {source: number; id: number}[], count: number)
   }
 }
 
-function validateProject({ files, edit, view, words = [], background = [], insets = [] }: Kept) {
+function validateProject({ files, edit, view, marks = [], words = [], background = [], insets = [] }: Kept) {
   requireValid(Array.isArray(files) && files.length > 0 && files.length <= 512)
   requireValid(Array.isArray(edit) && edit.length > 0 && edit.length <= 20000)
+  requireValid(Array.isArray(marks) && marks.length <= MAX_MARKS)
+  for (const [i, at] of marks.entries()) {
+    requireValid(Number.isFinite(at) && at >= 0 && at <= Number.MAX_SAFE_INTEGER && (!i || at > marks[i - 1]!))
+  }
   requireValid(Array.isArray(words) && words.length <= 50000)
   requireValid(Array.isArray(insets) && insets.length <= 128 && Array.isArray(background) && background.length <= 128)
   for (const file of [...files, ...background, ...insets]) {

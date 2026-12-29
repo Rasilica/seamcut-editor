@@ -1,3 +1,4 @@
+import { matchesShortcut } from './key-search.ts'
 import { isWriting } from './write.ts'
 
 // A clicked button does not take the focus, so that the space bar goes on playing the video, as in Safari.
@@ -26,15 +27,15 @@ jump.onchange = () => {
 export type CutResult = 'here' | 'moved' | 'unchanged'
 
 // A scrub can move away from a pending split. Only piece actions need its right half.
-export function cutCommands(cut: () => Promise<CutResult | void>, fail: (error: unknown) => void, position: () => [object, number]) {
+export function cutCommands(cut: (side?: "from" | "to") => Promise<CutResult | void>, fail: (error: unknown) => void, position: () => [object, number]) {
   type Command = (result: CutResult) => void
   let pending: { edit: object; time: number; commands: Command[] } | undefined
-  function requestCut() {
+  function requestCut(side?: "from" | "to") {
     const [edit, time] = position()
     if (pending?.edit === edit && pending.time === time) return
     const commands: Command[] = []
     pending = { edit, time, commands }
-    void cut().then(result => {
+    void cut(side).then(result => {
       if (pending?.commands !== commands || !result) return
       pending = undefined
       for (const command of commands) command(result)
@@ -63,16 +64,36 @@ interface Commands {
   step(by: -1 | 1, seconds: boolean): void
   play(): void
   cut(): void
+  precision(key: string): void
 }
 
 const ARROWS: Record<string, -1 | 1> = { ArrowLeft: -1, ArrowRight: 1 }
 export function shortcuts(on: Commands) {
   const help = document.getElementById('key-dialog') as HTMLDialogElement
-  const showHelp = () => { on.pause(); help.showModal() }
+  const search = help.querySelector<HTMLInputElement>('#key-search')!
+  const count = help.querySelector<HTMLElement>('#key-count')!
+  const rows = help.querySelectorAll<HTMLElement>('#key-list > div')
+  function filterKeys() {
+    let shown = 0
+    for (const row of rows) {
+      row.hidden = !matchesShortcut(row.textContent!, search.value)
+      if (!row.hidden) shown++
+    }
+    count.textContent = shown ? shown + ' / ' + rows.length : count.dataset.empty!
+  }
+  search.oninput = filterKeys
+  const showHelp = () => {
+    on.pause()
+    search.value = ''
+    filterKeys()
+    help.showModal()
+    help.scrollTop = 0
+    help.querySelector("dl")!.scrollTop = 0
+  }
   document.getElementById('key-help')!.onclick = showHelp
   document.getElementById('close-keys')!.onclick = () => help.close()
   const keys: Record<string, () => void> = {
-    g: () => document.getElementById('clock')!.click(), '?': showHelp, '0': () => document.getElementById('fit')!.click(),
+    g: () => document.getElementById('clock')!.click(), '0': () => document.getElementById('fit')!.click(),
     i: () => document.getElementById('mark-in')!.click(), o: () => document.getElementById('mark-out')!.click(),
     j: () => on.jump(-5), l: () => on.jump(5), k: on.play,
     home: () => on.jump(-Infinity), end: () => on.jump(Infinity),
@@ -104,6 +125,7 @@ export function shortcuts(on: Commands) {
   }
   function storeDesk() {
     updateDesk()
+    if (help.open) filterKeys()
     try {
       localStorage.setItem(key, JSON.stringify({width:width.value,dock:dock.value,split:split.value,
         focus:focus.getAttribute('aria-pressed')==='true',collapsed:!drawer.open}))
@@ -150,7 +172,18 @@ export function shortcuts(on: Commands) {
       if (!event.repeat) on.selectClip()
       return
     }
+    if (key === '?') {
+      event.preventDefault()
+      if (!event.repeat) showHelp()
+      return
+    }
     const control = target?.closest('button, a, summary')
+    if (!control && !event.shiftKey && !target?.closest('#lane, #tracks, .end, #pieces') &&
+        ['q', 'w', 'm', '[', ']', 'arrowup', 'arrowdown'].includes(key)) {
+      event.preventDefault()
+      if (!event.repeat || key.length > 1) on.precision(key)
+      return
+    }
     const act = direction ? () => event.altKey ? on.move(direction) : on.step(direction, event.shiftKey)
       : control ? undefined : event.shiftKey && key === 'delete' ? on.ripple : event.key === ' ' ? on.play : event.key === 'Enter' || key === split.value ? on.cut : keys[key]
     if (!act) return

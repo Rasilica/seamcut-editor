@@ -8,6 +8,12 @@ export function validGain(keys?: readonly GainKey[]) {
 }
 
 // Keys follow source time, so trimming does not move an existing fade.
+export function moveGain(keys:readonly GainKey[], index:number, point:GainKey) {
+  if (!keys[index] || keys.some((k,i)=>i!==index && Math.abs(k.time-point.time)<=1e-7)) return null
+  const next=keys.with(index,point).sort((a,b)=>a.time-b.time)
+  return validGain(next) ? next : null
+}
+
 export function gainAt(keys:readonly GainKey[] | undefined, time:number) {
   if (!keys?.length) return 1
   let lo=0, hi=keys.length

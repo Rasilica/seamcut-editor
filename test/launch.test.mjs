@@ -17,3 +17,23 @@ for(const lang of ['', 'ko/']) test('tour '+lang,()=>{
  assert.ok(read('site/'+lang+'index.html','utf8').includes('about/'+lang))
  assert.match(read('site/community/'+lang+'index.html','utf8'),/feedback|피드백/i)
 })
+
+for(const lang of ['', 'ko/']) test('first edit and recovery '+lang,()=>{
+ const editor=read('site/'+lang+'index.html','utf8')
+ const about=read('site/about/'+lang+'index.html','utf8')
+ assert.ok(editor.includes('id="practice"') && editor.includes('aria-describedby="export-plan"'))
+ assert.ok(editor.includes(lang?'원본 선택 후 열기':'Choose originals and open'))
+ assert.ok(editor.includes('id="reopen-guide"'))
+ assert.ok(about.includes('/releases/download/v0.1.0-beta.4/Seamcut-Editor-0.1.0-beta.4.zip'))
+ assert.ok(about.includes('tools/setup.md') && about.includes('community/'+lang+'#feedback'))
+ assert.ok(read('site/community/'+lang+'index.html','utf8').includes('id="feedback"'))
+})
+
+for (const lang of ['', 'ko/']) test('beta 4 release and original media warning '+lang,()=>{
+ const html=read('site/about/'+lang+'index.html','utf8')
+ assert.ok(html.includes(lang?'베타 4 ·':'Beta 4 ·'))
+ assert.ok(html.includes(lang?'이 줄의 영상과 원음 제외':'Exclude video and audio for this line'))
+ assert.ok(html.includes('.seamcut') && html.includes(lang?'잘라낸 구간':'removed footage'))
+ assert.ok(html.includes('XML') && html.includes(lang?'원본을 다시 연결':'relink'))
+ assert.ok(!html.includes('/download/v0.1.0-beta.3/'))
+})

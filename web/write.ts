@@ -18,7 +18,7 @@ const select = (id: string): HTMLSelectElement => element<HTMLSelectElement>(id)
 const DIGITS = 2
 
 /** Whether keys are for a field with text. */
-export const isWriting = (target: EventTarget | null): boolean => target instanceof Element && target.matches('textarea, [type=number]')
+export const isWriting = (target: EventTarget | null): boolean => target instanceof Element && target.matches('textarea, [type=number], #find-words input')
 
 export class Write {
   private readonly all = element<HTMLFieldSetElement>('words')

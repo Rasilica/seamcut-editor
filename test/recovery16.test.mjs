@@ -53,3 +53,14 @@ test('null track lists cannot displace a usable autosave backup', () => {
     assert.equal(project.validCopy(latest) ?? project.validCopy(backup), backup)
   }
 })
+test('fixed markers survive recovery, including points hidden by a trim', () => {
+  const old = { files: [{name:'clip.mp4', size:1}], edit:add([],0,2) }
+  const roundTrip = value => project.parseProject(project.encodeProject(value))
+  assert.deepEqual(roundTrip(old), old)
+  const marked = {...old, marks:[0, 1.25, 3]}
+  assert.deepEqual(roundTrip(marked), marked)
+  assert.equal(project.validCopy(marked), marked)
+  for (const marks of [null, '0', [-1], [1, 1], [2, 1], [null], ['2'], [Infinity], Array.from({length:20001}, (_, i) => i)]) {
+    assert.throws(() => roundTrip({...old, marks}), RangeError)
+  }
+})

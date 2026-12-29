@@ -1,7 +1,7 @@
 <h1 align="center"><img src="web/icon.svg" width="36" alt=""> Seamcut 편집기</h1>
 <p align="center">브라우저에서 영상을 자르고 이어 붙이며 자막을 넣으세요. 업로드할 필요가 없습니다.</p>
 <p align="center">
-  <img alt="release v0.1.0-beta.3" src="https://img.shields.io/badge/release-v0.1.0--beta.3-087f70?style=flat-square">
+  <img alt="release v0.1.0-beta.4" src="https://img.shields.io/badge/release-v0.1.0--beta.4-087f70?style=flat-square">
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-526378?style=flat-square">
   <img alt="language TypeScript" src="https://img.shields.io/badge/language-TypeScript-3568a5?style=flat-square">
   <img alt="target Browser" src="https://img.shields.io/badge/target-Browser-7857a2?style=flat-square">
@@ -11,21 +11,24 @@
 </p>
 <p align="center">
   <strong><a href="https://rasilica.github.io/seamcut-editor/ko/">편집기 열기</a></strong> ·
-  <a href="https://github.com/Rasilica/seamcut-editor/releases/download/v0.1.0-beta.3/Seamcut-Editor-0.1.0-beta.3.zip">ZIP 다운로드</a> ·
+  <a href="https://github.com/Rasilica/seamcut-editor/releases/download/v0.1.0-beta.4/Seamcut-Editor-0.1.0-beta.4.zip">ZIP 다운로드</a> ·
   <a href="README.md">English</a>
 </p>
 
-[30초 무음 시연](docs/demo.mp4) · [Mac 실행 안내](tools/setup.md)
+[30초 무음 시연](docs/demo.mp4) · [Mac 실행 안내](tools/setup.md) · [제품 소개](https://rasilica.github.io/seamcut-editor/about/ko/) · [피드백 보내기](https://rasilica.github.io/seamcut-editor/community/ko/#feedback)
 
 ## 지금 써 볼 수 있는 버전
 
-웹과 ZIP 모두 베타 3입니다. Claude나 Codex로 장면을 만들려면 ZIP에 포함된 로컬 도우미를 실행하세요.
+Claude나 Codex로 장면을 만들려면 ZIP에 포함된 로컬 도우미를 실행하세요.
 
 ## 첫 편집
 
 1. [한국어 편집기](https://rasilica.github.io/seamcut-editor/ko/)에서 예제 영상이나 내 영상을 여세요. 미리보기는 음소거로 시작합니다.
 2. **G**로 원하는 시각에 이동하고 **← / →**로 한 프레임씩 조정하세요. 첫 프레임에서 **I**, 마지막 프레임에서 **O**를 누르고 **이 구간만 남기기**를 선택하세요.
 3. **프로젝트 저장**으로 편집 내용을 JSON에 보관하세요. **영상 내보내기**에서는 원본과 다른 파일을 선택하세요. 완성 영상에는 소리가 포함될 수 있습니다.
+4. 편집을 이어가려면 **프로젝트 열기**에서 JSON을 선택하고 **원본 선택 후 열기**를 누르세요. JSON에는 영상이 들어 있지 않으므로 원본도 함께 보관하세요.
+
+**원본 포함 저장**을 누르면 편집 내용과 영상·배경음·이미지를 한 파일에 담습니다. **프로젝트 열기**에서 .seamcut 파일을 선택하면 원본을 다시 지정할 필요가 없습니다. 잘라낸 부분과 음소거한 소리까지 원본 전체가 포함되므로 공유할 때 주의하세요. 편집기 안에서 같은 원본을 여러 번 참조하면 한 번만 담습니다. 이 경우 이전 버전에서는 열리지 않습니다. 같은 파일을 따로 불러오면 각각 저장됩니다. 다른 기기에서 열어 보기 전까지 원본을 보관하세요.
 
 <details>
 <summary>영상 분할과 자막 편집 과정 보기 (GIF)</summary>
@@ -35,6 +38,13 @@
 [집중 모드 사진 크게 보기](docs/wide.png)
 
 </details>
+
+## 베타 4 · 대본 편집, 믹싱, 컷 내보내기
+
+- 자막을 선택하고 **이 줄의 영상과 원음 제외**를 누르면 현재 등장한 구간만 빠집니다. 같은 시각의 다른 자막도 함께 사라집니다. 실행 취소로 복원할 수 있습니다.
+- AI 편집의 **대본에서 영상 구간 빼기**는 짧은 추임새와 10초 이내 반복된 문장을 로컬 규칙으로 표시합니다. 제외할 줄만 체크하고 검토 후 적용하세요.
+- **보정 전 미리보기**로 원본 색을 비교하세요. 내보내기에는 보정값이 적용됩니다. 믹서를 열면 트랙별 예상 최대 피크가 표시됩니다. 최대값을 누르면 초기화됩니다. 음량 키프레임은 목록에서 고른 뒤 시간과 음량을 입력하고 **선택한 점 이동**을 누르세요.
+- **다른 편집기로 컷 내보내기**에서 Premiere Pro XML 또는 Final Cut Pro XML을 받아 원본을 다시 연결하세요. 실험 기능으로, 본편의 컷 순서와 원음 참조만 담습니다. 자막, 전환, 레이어, 음량 편집은 제외됩니다. 같은 해상도, 원래 속도, 고유 파일명, 고정 24·25·30·50·60fps 소스에 사용하세요. 첫 프레임 기준이라 가변 프레임률 영상은 시각이 어긋날 수 있습니다.
 
 ## 베타 3에서 달라진 점
 
@@ -62,7 +72,7 @@ Ego Browser에서 테스트용 MP4 100개의 첫 0.25초를 잘랐습니다. 98�
 
 ### 작업공간과 미리보기 프록시
 
-데스크톱에서 **작업공간·단축키**(?)를 열면 속성 패널의 위치와 너비를 바꿀 수 있습니다. 분할 키는 S, B, C 중에서 고르세요. 이 브라우저는 집중 편집 설정과 도구 서랍을 접어 둔 상태도 기억합니다. Enter 분할과 Ctrl/⌘+S 프로젝트 저장은 그대로입니다.
+데스크톱에서 **작업공간·단축키**(?)를 열고 기능 이름이나 단축키로 검색하세요. 속성 패널의 위치와 너비를 바꿀 수 있습니다. 분할 키는 S, B, C 중에서 고르세요. 이 브라우저는 집중 편집 설정과 도구 서랍을 접어 둔 상태도 기억합니다. Enter 분할과 Ctrl/⌘+S 프로젝트 저장은 그대로입니다.
 
 미리보기가 끊긴다면 미디어 도구에서 **미리보기 프록시**를 눌러 보세요. 브라우저 임시 저장소에 현재 영상 한 편의 축소본을 만듭니다. 긴 쪽은 최대 640px입니다. 만드는 도중에 다시 누르면 취소되고 완성한 뒤에 누르면 원본으로 돌아갑니다. 편집 지점과 내보내기는 원본을 사용합니다. 프록시는 프로젝트에 저장되지 않습니다. 8비트 SDR, 브라우저 디코더·인코더 및 임시 공간이 필요합니다. 자동 저장 실패 시 재시도하거나 프로젝트 파일로 따로 저장하세요.
 
@@ -76,9 +86,11 @@ Ego Browser에서 테스트용 MP4 100개의 첫 0.25초를 잘랐습니다. 98�
 
 Python 3이 설치된 컴퓨터에서 ZIP을 받은 폴더로 이동하세요.
 
+이미 압축을 풀었다면 압축 해제 명령을 건너뛰고 해당 `Seamcut` 폴더에서 서버를 실행하세요.
+
 ```sh
-python3 -m zipfile -e Seamcut-Editor-0.1.0-beta.3.zip beta3
-cd beta3/Seamcut
+python3 -m zipfile -e Seamcut-Editor-0.1.0-beta.4.zip beta4
+cd beta4/Seamcut
 python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 ```
 
@@ -90,7 +102,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 | --- | --- |
 | 자르기 | 조각 분할, 순서 변경, 이어 붙이기 |
 | 소리 | 무음 구간 삭제, 말할 때 배경음 자동 낮춤 |
-| 글자 | 자막 스타일과 등장 효과 설정 |
+| 글자 | 자막 스타일과 등장 효과 설정, 남긴 구간의 자막·글자 찾기 및 일괄 변경 |
 | 화면 | 크롭, 회전, 색 보정 |
 | 레이어 | 로고 배치, 키프레임으로 움직임 조절 |
 | 프로젝트 | JSON 내보내기, 원본 다시 연결 |
@@ -105,6 +117,10 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 | S | 현재 위치에서 분할 |
 | Ctrl / ⌘ + Z | 실행 취소 |
 | Ctrl / ⌘ + S | 프로젝트 JSON 저장 |
+| ↑ / ↓ | 이전 / 다음 본편 조각 시작점으로 이동 |
+| Q / W | 재생 헤드 앞 / 뒤를 현재 조각에서 잘라 빈틈 닫기 |
+| M | 현재 편집 시각에 마커 추가·제거 (시각 고정, 프로젝트에 저장, 실행 취소 가능) |
+| [ / ] | 이전 / 다음 마커로 이동 |
 | ? | 전체 단축키 표시 |
 
 </details>
@@ -127,17 +143,18 @@ flowchart LR
 <details>
 <summary>소스에서 빌드하기 · Node.js 22.18+</summary>
 
-베타 3은 이 저장소를 복제한 폴더에서 빌드하세요. 앞에서 압축을 푼 베타 3의 `packages` 폴더 경로를 첫 줄에 넣으세요.
+저장소 루트에서 빌드하세요. 앞에서 압축을 푼 배포 후보의 `packages` 폴더 경로를 첫 줄에 넣으세요.
 
 ```sh
-PACKAGES="/path/to/beta3/Seamcut/packages"
+PACKAGES="/path/to/beta4/Seamcut/packages"
 npm install --no-save "$PACKAGES"/*.tgz
 npm run build
-npm run page
+npm test
+python3 -m unittest discover -s tools
 python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 ```
 
-[베타 3 편집기 열기](http://127.0.0.1:8080/ko/)
+[로컬 편집기 열기](http://127.0.0.1:8080/ko/)
 
 </details>
 

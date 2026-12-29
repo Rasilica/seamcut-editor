@@ -22,11 +22,12 @@
   <button type="button" class="open other">{{openOther}}</button>
   <button type="button" id="load-project">{{loadProject}}</button>
   <button type="button" class="other" id="save-project" aria-keyshortcuts="Control+S Meta+S">{{saveProject}}</button>
+  <button type="button" class="other" id="save-bundle">{{saveBundle}}</button>
   <span class="other" id="save-state"></span>
   <nav>
     <button type="button" id="key-help" aria-haspopup="dialog" aria-keyshortcuts="?">{{keyHelp}}</button>
     <a href="{{otherPath}}" hreflang="{{otherLang}}" lang="{{otherLang}}">{{otherName}}</a></nav>
-  <button type="button" id="save" class="main" disabled>{{save}}</button>
+  <button type="button" id="save" aria-describedby="export-plan" class="main" disabled>{{save}}</button>
 </header>
 <div id="saving" hidden>
   <label for="progress"></label>
@@ -34,14 +35,19 @@
   <button type="button" id="stop">{{stop}}</button>
 </div>
 <dialog id="key-dialog" aria-labelledby="key-title">
-  <h2 id="key-title">{{keyHelp}}</h2>
+  <div class="key-heading">
+    <h2 id="key-title">{{keyHelp}}</h2>
+    <button type="button" id="close-keys">{{closeHelp}}</button>
+    <input id="key-search" type="text" autofocus autocomplete="off" aria-label="{{findKey}}" placeholder="{{findKey}}" aria-controls="key-list">
+    <span role="status" id="key-count" data-empty="{{noKeys}}"></span>
+  </div>
   <div class="desk-settings">
     <label>{{panelWidth}} <select id="panel-width"><option value="auto">Auto</option><option value="20">20 rem</option><option value="24">24 rem</option><option value="28">28 rem</option></select></label>
     <label>{{dock}} <select id="dock"><option value="right">{{rightDock}}</option><option value="left">{{leftDock}}</option></select></label>
     <label>{{splitKey}} <select id="split-key"><option value="s">S</option><option value="b">B</option><option value="c">C</option></select></label>
     <span role="status" id="desk-status"></span>
   </div>
-  <dl>
+  <dl id="key-list">
     <div><dt><kbd>Space</kbd> <kbd>K</kbd></dt><dd>{{togglePlay}}</dd></div>
     <div><dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>{{skipFive}}</dd></div>
     <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>{{stepFrame}}</dd></div>
@@ -52,6 +58,9 @@
     <div><dt><kbd>Ctrl/⌘ K</kbd> <kbd>⌘ B</kbd></dt><dd>{{cut}}</dd></div>
     <div><dt><kbd>Enter</kbd></dt><dd>{{openFocused}}</dd></div>
     <div><dt><kbd>Space</kbd></dt><dd>{{toggleFocused}}</dd></div>
+    <div><dt><kbd>↑ / ↓</kbd></dt><dd>{{editPoints}}</dd></div>
+    <div><dt><kbd>Q / W</kbd></dt><dd>{{quickTrim}}</dd></div>
+    <div><dt><kbd>M · [ / ]</kbd></dt><dd>{{editMarks}}</dd></div>
     <div><dt><kbd>Shift + Delete</kbd></dt><dd>{{rippleHint}}</dd></div>
     <div><dt><kbd>Alt</kbd></dt><dd>{{snapHint}}</dd></div>
     <div><dt><kbd>Delete</kbd></dt><dd>{{togglePiece}}</dd></div>
@@ -60,7 +69,6 @@
     <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>Z</kbd></dt><dd>{{undo}}</dd></div>
     <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></dt><dd>{{redo}}</dd></div>
   </dl>
-  <button type="button" id="close-keys" autofocus>{{closeHelp}}</button>
 </dialog>
 <dialog id="vp9-dialog" aria-labelledby="vp9-label">
   <label id="vp9-label" for="vp9-progress">VP9 → MP4</label>
@@ -95,7 +103,8 @@
     <button type="button" class="open main">{{open}}</button>
     <p class="or">{{orDrop}}</p>
     <button type="button" id="try-cut" disabled>{{tryCut}}</button>
-    <p class="or">{{firstSteps}}</p>
+    <p class="or" id="practice" role="status">{{firstSteps}}</p>
+    <details id="reopen-guide"><summary>{{resumeTitle}}</summary><p class="or">{{resumeSteps}}</p></details>
     <div id="last" hidden>
       <p>{{lastTime}} <span id="last-name"></span></p>
       <button type="button" id="go-on">{{goOn}}</button>
@@ -166,6 +175,7 @@
       <div id="lane" class="lane" role="group" aria-label="{{writingName}}" hidden></div>
       <div id="strip">
         <div id="film-ruler" aria-hidden="true"></div>
+        <div id="edit-marks" aria-hidden="true"></div>
         <div id="film"></div>
         <div id="range-band" aria-hidden="true" hidden></div>
         <input type="range" id="position" min="0" max="1" step="any" value="0" aria-label="{{position}}">
@@ -213,10 +223,23 @@
         <label>{{backdrop}} <select id="backdrop"><option value="outline">{{outline}}</option><option value="box">{{box}}</option><option value="plain">{{plain}}</option></select></label>
         <label>{{animation}} <select id="animation"><option value="none">{{plain}}</option><option value="fade">{{dissolve}}</option><option value="rise">{{rise}}</option><option value="words">{{timedWords}}</option></select></label>
         <label>{{length}} <input type="number" id="length" min="0.1" step="0.1"></label>
+        <button type="button" id="cut-line">{{cutLine}}</button>
         <button type="button" id="erase">{{erase}}</button>
         <button type="button" id="erase-file" aria-label="{{eraseFile}}" title="{{eraseFile}}" hidden>{{eraseAll}}</button>
         <label class="wide">{{way}} <select id="way"><option value="drawn">{{drawn}}</option><option value="track">{{track}}</option></select></label>
       </fieldset>
+      <details id="find-words">
+        <summary>{{findWords}}</summary>
+        <p>{{findScope}}</p>
+        <label>{{findTerm}} <input type="search" id="word-query" maxlength="256" autocomplete="off"></label>
+        <label>{{replaceTerm}} <input type="text" id="word-replacement" maxlength="256" autocomplete="off"></label>
+        <div>
+          <button type="button" disabled>{{prevHit}}</button>
+          <button type="button" disabled>{{nextHit}}</button>
+          <button type="button" disabled>{{replaceHits}}</button>
+        </div>
+        <output aria-live="polite"></output>
+      </details>
       <details id="output-settings">
         <summary>{{outputSettings}} <output id="output-size"></output></summary>
         <div>
@@ -314,6 +337,7 @@
           <label>{{contrast}} <input id="contrast" type="range" min="-100" max="100" value="0"><output for="contrast">0</output></label>
           <label>{{saturation}} <input id="saturation" type="range" min="-100" max="100" value="0"><output for="saturation">0</output></label>
           <label>{{warmth}} <input id="warmth" type="range" min="-100" max="100" value="0"><output for="warmth">0</output></label>
+          <button type="button" id="compare-grade" aria-pressed="false">{{compareGrade}}</button>
           <button type="button" id="reset-grade">{{resetGrade}}</button>
         </div>
       </details>
@@ -387,6 +411,7 @@
             <label>{{gainLevel}} <input type="number" name="level" min="0" max="100" step="any" value="100" required></label>
             <button type="button" class="save-key">{{gainSave}}</button>
             <select aria-label="{{jumpKey}}"></select>
+            <button type="button" class="move-key">{{moveKey}}</button>
             <button type="button" class="remove-key">{{erase}}</button>
           </details>
         </fieldset>
@@ -395,6 +420,12 @@
     </section>
     <div class="notes">
       <p id="autosave-failed" role="alert" hidden>{{noAutosave}} <button id="retry-save" type="button">{{retrySave}}</button></p>
+      <details><summary>{{cutList}}</summary>
+        <p>{{cutLimits}}</p>
+        <button type="button" id="premiere">Premiere Pro XML</button>
+        <button type="button" id="finalcut">Final Cut Pro XML</button>
+      </details>
+      <p id="export-plan"></p>
       <p id="bound" hidden>{{bound}}</p>
       <p id="converted" hidden></p>
       <p id="limits" hidden></p>
@@ -420,7 +451,7 @@
     <p><a href="{{root}}THIRD-PARTY.txt">{{licenses}}</a></p>
   </section>
 </main>
-<input type="file" id="project-input" accept=".json,application/json" hidden>
+<input type="file" id="project-input" accept=".seamcut,.json,application/json" hidden>
 <input type="file" id="audio-file" accept="audio/*,.m4a,.wav,.mp3" multiple hidden>
 <input type="file" id="inset-file" accept=".png,.jpg,.jpeg,.webp,video/*,.mkv" multiple hidden>
 <input type="file" id="restore-files" accept=".png,.jpg,.jpeg,.webp,video/*,audio/*,.mkv,.m4a" multiple hidden>

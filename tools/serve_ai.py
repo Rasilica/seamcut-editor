@@ -1,5 +1,6 @@
 """Run from the editor project after npm run page."""
 import argparse
+import shutil
 import os
 import stock
 import base64
@@ -352,9 +353,17 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
-        if self.path != '/api/providers':
+        if self.path == '/api/diagnostics':
+            if self.headers.get('Origin') not in (None, 'http://' + self.host) or self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin'):
+                return self.send_error(403)
+            result = {name: 'missing' if not shutil.which(name) else
+                      'ready' if name in self.server.studio else 'disabled'
+                      for name in ('claude', 'codex')}
+        elif self.path == '/api/providers':
+            result = self.server.studio
+        else:
             return super().do_GET()
-        body = json.dumps(self.server.studio).encode()
+        body = json.dumps(result).encode()
         self.send_response(200)
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Type', 'application/json')
