@@ -22,11 +22,12 @@
   <button type="button" class="open other">Start over</button>
   <button type="button" id="load-project">Open project</button>
   <button type="button" class="other" id="save-project" aria-keyshortcuts="Control+S Meta+S">Save project</button>
+  <button type="button" class="other" id="save-bundle">Save with originals</button>
   <span class="other" id="save-state"></span>
   <nav>
     <button type="button" id="key-help" aria-haspopup="dialog" aria-keyshortcuts="?">Workspace & keys</button>
     <a href="ko/" hreflang="ko" lang="ko">한국어</a></nav>
-  <button type="button" id="save" class="main" disabled>Export video</button>
+  <button type="button" id="save" aria-describedby="export-plan" class="main" disabled>Export video</button>
 </header>
 <div id="saving" hidden>
   <label for="progress"></label>
@@ -34,14 +35,19 @@
   <button type="button" id="stop">Stop</button>
 </div>
 <dialog id="key-dialog" aria-labelledby="key-title">
-  <h2 id="key-title">Workspace & keys</h2>
+  <div class="key-heading">
+    <h2 id="key-title">Workspace & keys</h2>
+    <button type="button" id="close-keys">Close</button>
+    <input id="key-search" type="text" autofocus autocomplete="off" aria-label="Search actions or keys" placeholder="Search actions or keys" aria-controls="key-list">
+    <span role="status" id="key-count" data-empty="No matches"></span>
+  </div>
   <div class="desk-settings">
     <label>Inspector width <select id="panel-width"><option value="auto">Auto</option><option value="20">20 rem</option><option value="24">24 rem</option><option value="28">28 rem</option></select></label>
     <label>Inspector side <select id="dock"><option value="right">Right</option><option value="left">Left</option></select></label>
     <label>Split key <select id="split-key"><option value="s">S</option><option value="b">B</option><option value="c">C</option></select></label>
     <span role="status" id="desk-status"></span>
   </div>
-  <dl>
+  <dl id="key-list">
     <div><dt><kbd>Space</kbd> <kbd>K</kbd></dt><dd>Play or pause</dd></div>
     <div><dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>Go back or forward 5 seconds</dd></div>
     <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Move one frame. Hold Shift to move one second.</dd></div>
@@ -52,6 +58,9 @@
     <div><dt><kbd>Ctrl/⌘ K</kbd> <kbd>⌘ B</kbd></dt><dd>Cut here</dd></div>
     <div><dt><kbd>Enter</kbd></dt><dd>On a focused clip, jump to its start. On a caption, edit its text.</dd></div>
     <div><dt><kbd>Space</kbd></dt><dd>On a focused clip, remove or restore it.</dd></div>
+    <div><dt><kbd>↑ / ↓</kbd></dt><dd>Previous / next clip start</dd></div>
+    <div><dt><kbd>Q / W</kbd></dt><dd>Trim from the start / to the end of this clip and close the gap.</dd></div>
+    <div><dt><kbd>M · [ / ]</kbd></dt><dd>Toggle a marker · previous / next marker. Markers stay at fixed times and are saved with the project. Undo removes the last change.</dd></div>
     <div><dt><kbd>Shift + Delete</kbd></dt><dd>Remove this clip and close the gap. Linked stems follow. Other tracks keep their output times.</dd></div>
     <div><dt><kbd>Alt</kbd></dt><dd>Snap to cuts, playhead and clip edges. Hold Alt to bypass.</dd></div>
     <div><dt><kbd>Delete</kbd></dt><dd>Remove or restore the selected piece</dd></div>
@@ -60,7 +69,6 @@
     <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>Z</kbd></dt><dd>Undo</dd></div>
     <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></dt><dd>Redo</dd></div>
   </dl>
-  <button type="button" id="close-keys" autofocus>Close</button>
 </dialog>
 <dialog id="vp9-dialog" aria-labelledby="vp9-label">
   <label id="vp9-label" for="vp9-progress">VP9 → MP4</label>
@@ -95,7 +103,8 @@
     <button type="button" class="open main">Open a video</button>
     <p class="or">Or drop a video anywhere on this page.</p>
     <button type="button" id="try-cut" disabled>Split sample here</button>
-    <p class="or">30s practice · Split, press Delete to exclude the next piece, then export. Undo with Ctrl/⌘ Z. Sample edits are temporary.</p>
+    <p class="or" id="practice" role="status">30s practice · Split, press Delete to exclude the next piece, then export. Undo with Ctrl/⌘ Z. Sample edits are temporary.</p>
+    <details id="reopen-guide"><summary>How do I reopen an edit?</summary><p class="or">Open a .seamcut file directly, or use Open project → select the JSON → Choose originals and open. Keep the media files with the JSON. Sample edits are temporary.</p></details>
     <div id="last" hidden>
       <p>Your last work: <span id="last-name"></span></p>
       <button type="button" id="go-on">Go on with it</button>
@@ -166,6 +175,7 @@
       <div id="lane" class="lane" role="group" aria-label="Text and subtitles" hidden></div>
       <div id="strip">
         <div id="film-ruler" aria-hidden="true"></div>
+        <div id="edit-marks" aria-hidden="true"></div>
         <div id="film"></div>
         <div id="range-band" aria-hidden="true" hidden></div>
         <input type="range" id="position" min="0" max="1" step="any" value="0" aria-label="Position in the video">
@@ -213,10 +223,23 @@
         <label>Background <select id="backdrop"><option value="outline">Outline</option><option value="box">Dark box</option><option value="plain">None</option></select></label>
         <label>Motion <select id="animation"><option value="none">None</option><option value="fade">Fade</option><option value="rise">Rise</option><option value="words">Word highlight</option></select></label>
         <label>Seconds <input type="number" id="length" min="0.1" step="0.1"></label>
+        <button type="button" id="cut-line">Exclude video and audio for this line</button>
         <button type="button" id="erase">Delete</button>
         <button type="button" id="erase-file" aria-label="Delete all subtitles from this file" title="Delete all subtitles from this file" hidden>Delete all</button>
         <label class="wide">How it is saved <select id="way"><option value="drawn">In the picture</option><option value="track">As a subtitle track</option></select></label>
       </fieldset>
+      <details id="find-words">
+        <summary>Find and replace text</summary>
+        <p>Titles and subtitles in kept clips. Case sensitive. Enter goes forward, Shift+Enter goes back.</p>
+        <label>Find <input type="search" id="word-query" maxlength="256" autocomplete="off"></label>
+        <label>Replace with <input type="text" id="word-replacement" maxlength="256" autocomplete="off"></label>
+        <div>
+          <button type="button" disabled>Previous</button>
+          <button type="button" disabled>Next</button>
+          <button type="button" disabled>Replace all</button>
+        </div>
+        <output aria-live="polite"></output>
+      </details>
       <details id="output-settings">
         <summary>Export settings <output id="output-size"></output></summary>
         <div>
@@ -314,6 +337,7 @@
           <label>Contrast <input id="contrast" type="range" min="-100" max="100" value="0"><output for="contrast">0</output></label>
           <label>Saturation <input id="saturation" type="range" min="-100" max="100" value="0"><output for="saturation">0</output></label>
           <label>Warmth <input id="warmth" type="range" min="-100" max="100" value="0"><output for="warmth">0</output></label>
+          <button type="button" id="compare-grade" aria-pressed="false">Preview without grading</button>
           <button type="button" id="reset-grade">Reset color</button>
         </div>
       </details>
@@ -387,6 +411,7 @@
             <label>% of clip volume <input type="number" name="level" min="0" max="100" step="any" value="100" required></label>
             <button type="button" class="save-key">Add / update</button>
             <select aria-label="Go to keyframe"></select>
+            <button type="button" class="move-key">Move selected point</button>
             <button type="button" class="remove-key">Delete</button>
           </details>
         </fieldset>
@@ -395,6 +420,12 @@
     </section>
     <div class="notes">
       <p id="autosave-failed" role="alert" hidden>Autosave failed. Use Save project now to keep this edit. <button id="retry-save" type="button">Retry autosave</button></p>
+      <details><summary>Export rough cut</summary>
+        <p>Main cuts only. Relink files after import. Requires matching frame size and integer 24/25/30/50/60 fps, unique names and original speed.</p>
+        <button type="button" id="premiere">Premiere Pro XML</button>
+        <button type="button" id="finalcut">Final Cut Pro XML</button>
+      </details>
+      <p id="export-plan"></p>
       <p id="bound" hidden>This browser cannot encode this video, so cuts snap to the nearest keyframe. For frame-accurate cuts, use a browser and device with a compatible encoder.</p>
       <p id="converted" hidden></p>
       <p id="limits" hidden></p>
@@ -420,7 +451,7 @@
     <p><a href="THIRD-PARTY.txt">Licenses of the code in this page</a></p>
   </section>
 </main>
-<input type="file" id="project-input" accept=".json,application/json" hidden>
+<input type="file" id="project-input" accept=".seamcut,.json,application/json" hidden>
 <input type="file" id="audio-file" accept="audio/*,.m4a,.wav,.mp3" multiple hidden>
 <input type="file" id="inset-file" accept=".png,.jpg,.jpeg,.webp,video/*,.mkv" multiple hidden>
 <input type="file" id="restore-files" accept=".png,.jpg,.jpeg,.webp,video/*,audio/*,.mkv,.m4a" multiple hidden>

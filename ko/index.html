@@ -22,11 +22,12 @@
   <button type="button" class="open other">새로 시작</button>
   <button type="button" id="load-project">프로젝트 열기</button>
   <button type="button" class="other" id="save-project" aria-keyshortcuts="Control+S Meta+S">프로젝트 저장</button>
+  <button type="button" class="other" id="save-bundle">원본 포함 저장</button>
   <span class="other" id="save-state"></span>
   <nav>
     <button type="button" id="key-help" aria-haspopup="dialog" aria-keyshortcuts="?">작업공간·단축키</button>
     <a href="../" hreflang="en" lang="en">English</a></nav>
-  <button type="button" id="save" class="main" disabled>영상 내보내기</button>
+  <button type="button" id="save" aria-describedby="export-plan" class="main" disabled>영상 내보내기</button>
 </header>
 <div id="saving" hidden>
   <label for="progress"></label>
@@ -34,14 +35,19 @@
   <button type="button" id="stop">중지</button>
 </div>
 <dialog id="key-dialog" aria-labelledby="key-title">
-  <h2 id="key-title">작업공간·단축키</h2>
+  <div class="key-heading">
+    <h2 id="key-title">작업공간·단축키</h2>
+    <button type="button" id="close-keys">닫기</button>
+    <input id="key-search" type="text" autofocus autocomplete="off" aria-label="기능 또는 단축키 검색" placeholder="기능 또는 단축키 검색" aria-controls="key-list">
+    <span role="status" id="key-count" data-empty="결과 없음"></span>
+  </div>
   <div class="desk-settings">
     <label>속성 패널 너비 <select id="panel-width"><option value="auto">Auto</option><option value="20">20 rem</option><option value="24">24 rem</option><option value="28">28 rem</option></select></label>
     <label>속성 패널 위치 <select id="dock"><option value="right">오른쪽</option><option value="left">왼쪽</option></select></label>
     <label>분할 키 <select id="split-key"><option value="s">S</option><option value="b">B</option><option value="c">C</option></select></label>
     <span role="status" id="desk-status"></span>
   </div>
-  <dl>
+  <dl id="key-list">
     <div><dt><kbd>Space</kbd> <kbd>K</kbd></dt><dd>재생 또는 일시정지</dd></div>
     <div><dt><kbd>J</kbd> <kbd>L</kbd></dt><dd>5초 뒤로 또는 앞으로 이동</dd></div>
     <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>한 프레임 이동. Shift를 누르면 1초 이동</dd></div>
@@ -52,6 +58,9 @@
     <div><dt><kbd>Ctrl/⌘ K</kbd> <kbd>⌘ B</kbd></dt><dd>여기서 자르기</dd></div>
     <div><dt><kbd>Enter</kbd></dt><dd>포커스된 조각의 시작으로 이동하거나 자막 글자를 편집합니다.</dd></div>
     <div><dt><kbd>Space</kbd></dt><dd>포커스된 조각을 빼거나 복원합니다.</dd></div>
+    <div><dt><kbd>↑ / ↓</kbd></dt><dd>이전 / 다음 조각 시작점으로 이동</dd></div>
+    <div><dt><kbd>Q / W</kbd></dt><dd>현재 조각의 앞쪽 / 뒤쪽을 자르고 빈틈 닫기</dd></div>
+    <div><dt><kbd>M · [ / ]</kbd></dt><dd>마커 추가·제거 · 이전 / 다음 마커로 이동. 마커는 고정된 시각에 저장됩니다. 추가와 제거를 실행 취소할 수 있습니다.</dd></div>
     <div><dt><kbd>Shift + Delete</kbd></dt><dd>본편 조각을 삭제하고 빈틈을 닫습니다. 연결된 음성도 함께 삭제합니다. 다른 트랙은 위치를 유지합니다.</dd></div>
     <div><dt><kbd>Alt</kbd></dt><dd>본편 컷·재생 헤드·클립 끝에 맞춥니다. Alt를 누르면 해제됩니다.</dd></div>
     <div><dt><kbd>Delete</kbd></dt><dd>선택한 조각을 빼거나 복원</dd></div>
@@ -60,7 +69,6 @@
     <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>Z</kbd></dt><dd>실행 취소</dd></div>
     <div><dt><kbd>Ctrl / ⌘</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></dt><dd>다시 실행</dd></div>
   </dl>
-  <button type="button" id="close-keys" autofocus>닫기</button>
 </dialog>
 <dialog id="vp9-dialog" aria-labelledby="vp9-label">
   <label id="vp9-label" for="vp9-progress">VP9 → MP4</label>
@@ -95,7 +103,8 @@
     <button type="button" class="open main">영상 열기</button>
     <p class="or">영상 파일을 이 화면에 끌어다 놓아도 됩니다.</p>
     <button type="button" id="try-cut" disabled>예제 여기서 분할</button>
-    <p class="or">30초 실습 · 분할한 뒤 Delete로 뒤 조각을 빼고 영상을 내보내세요. Ctrl/⌘ Z로 취소할 수 있어요. 예제 편집은 임시입니다.</p>
+    <p class="or" id="practice" role="status">30초 실습 · 분할한 뒤 Delete로 뒤 조각을 빼고 영상을 내보내세요. Ctrl/⌘ Z로 취소할 수 있어요. 예제 편집은 임시입니다.</p>
+    <details id="reopen-guide"><summary>저장한 편집을 이어가려면?</summary><p class="or">프로젝트 열기에서 .seamcut 파일을 선택하세요. JSON이라면 선택 후 원본도 다시 연결하세요. JSON과 원본 파일을 함께 보관하세요. 예제 편집은 임시입니다.</p></details>
     <div id="last" hidden>
       <p>지난번에 하던 작업: <span id="last-name"></span></p>
       <button type="button" id="go-on">이어서 하기</button>
@@ -166,6 +175,7 @@
       <div id="lane" class="lane" role="group" aria-label="글자와 자막" hidden></div>
       <div id="strip">
         <div id="film-ruler" aria-hidden="true"></div>
+        <div id="edit-marks" aria-hidden="true"></div>
         <div id="film"></div>
         <div id="range-band" aria-hidden="true" hidden></div>
         <input type="range" id="position" min="0" max="1" step="any" value="0" aria-label="영상에서의 위치">
@@ -213,10 +223,23 @@
         <label>배경 <select id="backdrop"><option value="outline">외곽선</option><option value="box">어두운 상자</option><option value="plain">없음</option></select></label>
         <label>움직임 <select id="animation"><option value="none">없음</option><option value="fade">페이드</option><option value="rise">떠오르기</option><option value="words">단어별 강조</option></select></label>
         <label>길이(초) <input type="number" id="length" min="0.1" step="0.1"></label>
+        <button type="button" id="cut-line">이 줄의 영상과 원음 제외</button>
         <button type="button" id="erase">지우기</button>
         <button type="button" id="erase-file" aria-label="이 파일의 자막 모두 지우기" title="이 파일의 자막 모두 지우기" hidden>모두 지우기</button>
         <label class="wide">저장 방법 <select id="way"><option value="drawn">화면에 새기기</option><option value="track">자막 트랙으로 넣기</option></select></label>
       </fieldset>
+      <details id="find-words">
+        <summary>자막·글자 찾기 및 바꾸기</summary>
+        <p>남긴 구간에서 대소문자를 구분해 찾습니다. Enter로 다음, Shift+Enter로 이전 위치로 이동합니다.</p>
+        <label>찾을 내용 <input type="search" id="word-query" maxlength="256" autocomplete="off"></label>
+        <label>바꿀 내용 <input type="text" id="word-replacement" maxlength="256" autocomplete="off"></label>
+        <div>
+          <button type="button" disabled>이전</button>
+          <button type="button" disabled>다음</button>
+          <button type="button" disabled>모두 바꾸기</button>
+        </div>
+        <output aria-live="polite"></output>
+      </details>
       <details id="output-settings">
         <summary>내보내기 설정 <output id="output-size"></output></summary>
         <div>
@@ -314,6 +337,7 @@
           <label>대비 <input id="contrast" type="range" min="-100" max="100" value="0"><output for="contrast">0</output></label>
           <label>채도 <input id="saturation" type="range" min="-100" max="100" value="0"><output for="saturation">0</output></label>
           <label>색온도 <input id="warmth" type="range" min="-100" max="100" value="0"><output for="warmth">0</output></label>
+          <button type="button" id="compare-grade" aria-pressed="false">보정 전 미리보기</button>
           <button type="button" id="reset-grade">색 보정 초기화</button>
         </div>
       </details>
@@ -387,6 +411,7 @@
             <label>기본 음량 대비(%) <input type="number" name="level" min="0" max="100" step="any" value="100" required></label>
             <button type="button" class="save-key">추가·갱신</button>
             <select aria-label="키프레임으로 이동"></select>
+            <button type="button" class="move-key">선택한 점 이동</button>
             <button type="button" class="remove-key">지우기</button>
           </details>
         </fieldset>
@@ -395,6 +420,12 @@
     </section>
     <div class="notes">
       <p id="autosave-failed" role="alert" hidden>자동 저장에 실패했습니다. 프로젝트 저장으로 현재 편집을 보관하세요. <button id="retry-save" type="button">자동 저장 재시도</button></p>
+      <details><summary>다른 편집기로 컷 내보내기</summary>
+        <p>본편 컷만 저장합니다. 가져온 뒤 원본을 다시 연결하세요. 같은 해상도와 정수 24·25·30·50·60fps, 고유 파일명, 원래 속도가 필요합니다.</p>
+        <button type="button" id="premiere">Premiere Pro XML</button>
+        <button type="button" id="finalcut">Final Cut Pro XML</button>
+      </details>
+      <p id="export-plan"></p>
       <p id="bound" hidden>이 브라우저에서는 이 영상을 다시 인코딩할 수 없어 가장 가까운 키프레임에서 자릅니다. 프레임 단위로 자르려면 이 형식을 인코딩할 수 있는 브라우저와 기기가 필요합니다.</p>
       <p id="converted" hidden></p>
       <p id="limits" hidden></p>
@@ -420,7 +451,7 @@
     <p><a href="../THIRD-PARTY.txt">이 페이지에 쓰인 코드의 라이선스</a></p>
   </section>
 </main>
-<input type="file" id="project-input" accept=".json,application/json" hidden>
+<input type="file" id="project-input" accept=".seamcut,.json,application/json" hidden>
 <input type="file" id="audio-file" accept="audio/*,.m4a,.wav,.mp3" multiple hidden>
 <input type="file" id="inset-file" accept=".png,.jpg,.jpeg,.webp,video/*,.mkv" multiple hidden>
 <input type="file" id="restore-files" accept=".png,.jpg,.jpeg,.webp,video/*,audio/*,.mkv,.m4a" multiple hidden>
