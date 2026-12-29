@@ -21,3 +21,17 @@ test('recently viewed thumbnail survives the next eviction',async()=>{
  trimPictures(cache,new Set(['600']))
  assert.ok(cache.has('0')&&!cache.has('1'))
 })
+
+test('two hours of scrubbing keep only recent and visible waveform blocks', async () => {
+  const { InputAudioTrack } = await import('mediabunny')
+  const { Loudness } = await import('../web/loudness.ts')
+  const wave = new Loudness(Object.create(InputAudioTrack.prototype), () => {})
+  wave.readBlock = async () => new Float32Array(500).fill(.5)
+  for (let i = 0; i < 1440; i++) await wave.read([[i * 5, i * 5 + 1], [0, 1]])
+  assert.ok(wave.blocks.size <= 120, String(wave.blocks.size))
+  assert.equal(wave.at(0), .5)
+  assert.equal(wave.at(7195), .5)
+  assert.equal(wave.at(5), 0)
+  await wave.read([[5, 6]])
+  assert.equal(wave.at(5), .5)
+})

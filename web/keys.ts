@@ -100,7 +100,7 @@ export function shortcuts(on: Commands) {
     document.body.dataset.dock = dock.value
     const letter = split.value.toUpperCase()
     document.querySelector('#cut kbd')!.textContent = document.getElementById('split-hint')!.textContent = letter
-    document.getElementById('cut')!.setAttribute('aria-keyshortcuts','Enter '+letter)
+    document.getElementById('cut')!.setAttribute('aria-keyshortcuts','Enter Control+K Meta+K Meta+B '+letter)
   }
   function storeDesk() {
     updateDesk()
@@ -128,6 +128,13 @@ export function shortcuts(on: Commands) {
       return on.travel(key === 'y' || event.shiftKey)
     }
     const target = event.target instanceof Element ? event.target : null
+    const blade = (key === 'k' && event.ctrlKey !== event.metaKey) || (key === 'b' && event.metaKey && !event.ctrlKey)
+    if (blade && !event.shiftKey && !event.altKey && !target?.closest('input, select, textarea')
+        && document.body.classList.contains('working')) {
+      event.preventDefault()
+      if (!event.repeat) on.cut()
+      return
+    }
     const direction = ARROWS[event.key]
     if (event.metaKey || event.ctrlKey || target?.closest('select, input:not(#position):not(#volume)') || (target?.id === 'volume' && event.key !== ' ')) return
     if (event.altKey && !direction) return

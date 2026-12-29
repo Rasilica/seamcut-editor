@@ -45,3 +45,11 @@ test('failed stem handle is removed on retry alongside main and inset handles',(
  assert.equal(retry.insets[0].handle,undefined)
  assert.ok(file.handle)
 })
+
+test('null track lists cannot displace a usable autosave backup', () => {
+  const backup = { files: [{name:'x',size:1}], edit: add([],0,4) }
+  for (const key of ['background', 'insets']) {
+    const latest = { ...backup, [key]: null }
+    assert.equal(project.validCopy(latest) ?? project.validCopy(backup), backup)
+  }
+})

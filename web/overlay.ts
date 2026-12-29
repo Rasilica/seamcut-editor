@@ -30,8 +30,10 @@ export class Overlay {
     const key = JSON.stringify([width, height, layers.filter(({ captions }) => captions.length)])
     if (key === this.drawn) return
     this.drawn = key
-    Object.assign(this.canvas, { width, height })
+    const resized = width !== this.canvas.width || height !== this.canvas.height
+    if (resized) Object.assign(this.canvas, { width, height })
     const pen = this.canvas.getContext('2d')!
+    if (!resized) pen.clearRect(0, 0, width, height)
     for (const { captions, level } of layers) drawCaptions(pen, width, height, captions, level)
   }
 }

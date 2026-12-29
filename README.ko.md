@@ -1,7 +1,7 @@
 <h1 align="center"><img src="web/icon.svg" width="36" alt=""> Seamcut 편집기</h1>
 <p align="center">브라우저에서 영상을 자르고 이어 붙이며 자막을 넣으세요. 업로드할 필요가 없습니다.</p>
 <p align="center">
-  <img alt="release v0.1.0-beta.2" src="https://img.shields.io/badge/release-v0.1.0--beta.2-087f70?style=flat-square">
+  <img alt="release v0.1.0-beta.3" src="https://img.shields.io/badge/release-v0.1.0--beta.3-087f70?style=flat-square">
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-526378?style=flat-square">
   <img alt="language TypeScript" src="https://img.shields.io/badge/language-TypeScript-3568a5?style=flat-square">
   <img alt="target Browser" src="https://img.shields.io/badge/target-Browser-7857a2?style=flat-square">
@@ -11,7 +11,7 @@
 </p>
 <p align="center">
   <strong><a href="https://rasilica.github.io/seamcut-editor/ko/">편집기 열기</a></strong> ·
-  <a href="https://github.com/Rasilica/seamcut-editor/releases/download/v0.1.0-beta.2/Seamcut-Editor-0.1.0-beta.2.zip">ZIP 다운로드</a> ·
+  <a href="https://github.com/Rasilica/seamcut-editor/releases/download/v0.1.0-beta.3/Seamcut-Editor-0.1.0-beta.3.zip">ZIP 다운로드</a> ·
   <a href="README.md">English</a>
 </p>
 
@@ -19,7 +19,7 @@
 
 ## 지금 써 볼 수 있는 버전
 
-위의 **편집기 열기**와 **ZIP 다운로드**는 베타 2입니다. 이 저장소의 `main`에는 다음 버전을 준비하며 만든 **RC20**이 들어 있습니다. 새 기능을 써 보려면 아래 절차에 따라 소스에서 빌드하세요.
+웹과 ZIP 모두 베타 3입니다. Claude나 Codex로 장면을 만들려면 ZIP에 포함된 로컬 도우미를 실행하세요.
 
 ## 첫 편집
 
@@ -27,13 +27,15 @@
 2. **G**로 원하는 시각에 이동하고 **← / →**로 한 프레임씩 조정하세요. 첫 프레임에서 **I**, 마지막 프레임에서 **O**를 누르고 **이 구간만 남기기**를 선택하세요.
 3. **프로젝트 저장**으로 편집 내용을 JSON에 보관하세요. **영상 내보내기**에서는 원본과 다른 파일을 선택하세요. 완성 영상에는 소리가 포함될 수 있습니다.
 
-## RC20에서 달라진 점
+## 베타 3에서 달라진 점
 
+- **분할** — Ctrl+K, ⌘K, ⌘B로 재생 헤드 위치에서 자릅니다.
+- **AI Studio** — 장면 수나 형식이 맞지 않거나 대사가 중복되면 같은 서비스에 한 번 더 요청합니다. 구독 사용량이 추가로 소모될 수 있습니다.
 - **타임라인** — 본편 클립의 양끝을 재생 헤드나 다른 트랙의 경계 가까이 끌면 자동으로 맞춰집니다. Alt를 누른 채 드래그하면 원하는 위치에 놓을 수 있습니다.
 - **편집 복구** — 최신 자동 저장본이 손상되면 이전 저장본을 확인합니다. 복구하려면 원본 파일이 필요합니다.
 - **AI 편집** — 대본에서 지울 문장을 고르면 해당 구간의 영상과 소리도 함께 빠집니다. 적용하기 전에 미리보기로 확인하세요.
 
-테스트용 MP4 100개에서 첫 0.25초를 잘라 봤습니다. 89개는 첫 프레임을 읽을 수 있었고 재생 길이가 0보다 길었습니다. 9개는 인코더가 원본과 맞지 않아 키프레임 기준으로만 잘랐습니다. 이 경우 지정한 시각과 실제로 잘리는 지점이 다를 수 있습니다. 인터레이스 영상 1개와 10비트 영상 1개는 처리하지 못했습니다.
+Ego Browser에서 테스트용 MP4 100개의 첫 0.25초를 잘랐습니다. 98개는 첫 프레임이 열리고 재생 길이가 0보다 길었습니다. 인터레이스 영상과 10비트 영상은 각각 1개씩 실패했습니다.
 
 ### 음성 트랙과 VP9 영상
 
@@ -47,7 +49,7 @@
 
 60초 또는 1080p를 넘으면 브라우저 임시 저장소가 필요합니다. 변환을 취소하려면 중지 버튼이나 Esc를 누르세요. 변환으로 화질이 달라질 수 있습니다. 프로젝트를 다시 열 때 원본이 필요합니다. 브라우저가 영상이나 음성 트랙을 하나라도 변환하지 못하면 가져오기를 중단합니다.
 
-편집기에서 **Seamcut**을 누르면 소개 페이지가 열립니다. 한국어와 영어로 볼 수 있고 여기서 개인정보 설정도 확인할 수 있습니다. 통계는 기본으로 꺼져 있고 브라우저에만 저장됩니다. 피드백은 직접 복사해 GitHub에 게시할 때만 공개됩니다. 기존 베타 2 다운로드에는 새 실행기가 포함되지 않습니다.
+편집기에서 **Seamcut**을 누르면 소개 페이지가 열립니다. 한국어와 영어로 볼 수 있고 여기서 개인정보 설정도 확인할 수 있습니다. 통계는 기본으로 꺼져 있고 브라우저에만 저장됩니다. 피드백은 직접 복사해 GitHub에 게시할 때만 공개됩니다.
 
 ### 작업공간과 미리보기 프록시
 
@@ -66,12 +68,12 @@
 Python 3이 설치된 컴퓨터에서 ZIP을 받은 폴더로 이동하세요.
 
 ```sh
-python3 -m zipfile -e Seamcut-Editor-0.1.0-beta.2.zip beta2
-cd beta2/Seamcut
+python3 -m zipfile -e Seamcut-Editor-0.1.0-beta.3.zip beta3
+cd beta3/Seamcut
 python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 ```
 
-[한국어 편집기](http://127.0.0.1:8080/editor/ko/)
+[한국어 편집기](http://127.0.0.1:8080/ko/)
 
 ## 주요 기능
 
@@ -116,17 +118,17 @@ flowchart LR
 <details>
 <summary>소스에서 빌드하기 · Node.js 22.18+</summary>
 
-RC20은 이 저장소를 복제한 폴더에서 빌드하세요. 앞에서 압축을 푼 베타 2의 `packages` 폴더 경로를 첫 줄에 넣으세요.
+베타 3은 이 저장소를 복제한 폴더에서 빌드하세요. 앞에서 압축을 푼 베타 3의 `packages` 폴더 경로를 첫 줄에 넣으세요.
 
 ```sh
-PACKAGES="/path/to/beta2/Seamcut/packages"
+PACKAGES="/path/to/beta3/Seamcut/packages"
 npm install --no-save "$PACKAGES"/*.tgz
 npm run build
 npm run page
 python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 ```
 
-[RC20 편집기 열기](http://127.0.0.1:8080/ko/)
+[베타 3 편집기 열기](http://127.0.0.1:8080/ko/)
 
 </details>
 

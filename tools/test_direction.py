@@ -16,3 +16,15 @@ class Studio(unittest.TestCase):
                     dict(lines=['a']*2+['x'*61]),dict(media='file')]:
             with self.assertRaises(ValueError):
                 serve_ai.validate_delivery({**request,**bad},['claude'])
+
+    @patch('serve_ai.cli_text')
+    def test_retry_board(self, cli):
+        import json
+        scenes = [dict(title=s, script=s, motion='bars') for s in 'ABC']
+        for provider in ['claude', 'codex']:
+            for bad in ['[]', 'bad', json.dumps([scenes[0]] * 3)]:
+                cli.side_effect = [bad, json.dumps(scenes)]
+                self.assertEqual(serve_ai.storyboard(dict(provider=provider, replace=None)), scenes)
+            cli.side_effect = [json.dumps([scenes[0]])] * 2
+            with self.assertRaises(ValueError):
+                serve_ai.storyboard(dict(provider=provider, replace=1, scenes=scenes))

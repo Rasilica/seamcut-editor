@@ -78,11 +78,23 @@ def storyboard(data):
         + ('Return all three scenes.' if index is None else
            f'Return only ONE replacement scene in the array for scene {index+1} of the supplied board.')
     )
-    scenes = json.loads(cli_text(instruction, data, 5000, data['provider']))
-    if not isinstance(scenes, list):
-        raise ValueError()
-    return [{k: v for k, v in scene.items() if k != 'shape'} if isinstance(scene, dict)
-            else scene for scene in scenes]
+    retained = [s for i, s in enumerate(data.get('scenes', [])) if i != index]
+    for attempt in range(2):
+        hint = ' Check the array length and use distinct spoken lines. ' if attempt else ''
+        try:
+            scenes = json.loads(cli_text(instruction + hint, data, 5000, data['provider']))
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(scenes, list) or len(scenes) != (3 if index is None else 1):
+            continue
+        scenes = [{k: v for k, v in scene.items() if k != 'shape'} if isinstance(scene, dict)
+                  else scene for scene in scenes]
+        if not all(map(valid_scene, scenes)):
+            continue
+        lines = [' '.join(s['script'].split()).casefold() for s in scenes + retained]
+        if all(lines.count(line) == 1 for line in lines[:len(scenes)]):
+            return scenes
+    raise ValueError('Invalid or repeated storyboard scenes')
 
 
 def validate_match(data, providers):

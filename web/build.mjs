@@ -1,3 +1,4 @@
+import { encoderBuild } from './encoder-build.mjs'
 import {studioBuild} from './studio-build.mjs'
 import { audioBuild } from './audio-build.mjs'
 import { launchPages } from './launch.mjs'
@@ -16,7 +17,7 @@ const LANGUAGES = [
 const here = name => new URL(name, import.meta.url)
 await generate(process.argv[2] ?? 'site', 'editor', async FOLDER => {
   await build({
-    plugins: [audioBuild, studioBuild],
+    plugins: [audioBuild, studioBuild, encoderBuild],
     entryPoints: { 'master-worklet': 'web/master-worklet.mjs', app: 'web/app.ts', worker: 'web/worker.ts' },
     bundle: true, splitting: true, minify: true, format: 'esm', target: 'es2022', outdir: FOLDER,
   })

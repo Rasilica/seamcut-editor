@@ -39,6 +39,19 @@ try {
  await pick('.open:visible',src)
  await p.waitForSelector('#film canvas')
  const open=async()=>{await p.click('#key-help');await p.waitForSelector('#key-dialog[open]')}
+ for (const key of ['Control+k', 'Meta+k', 'Meta+b']) {
+   await p.evaluate(() => {
+     const slider = document.querySelector('#position')
+     slider.value = '1'
+     slider.dispatchEvent(new Event('input'))
+     document.activeElement.blur()
+   })
+   await p.waitForFunction(() => document.querySelector('#position').getAttribute('aria-valuetext').includes('0:01.'))
+   await p.keyboard.press(key)
+   await p.waitForFunction(() => document.querySelectorAll('#pieces button').length === 2)
+   await p.keyboard.press('Control+z')
+   await p.waitForFunction(() => document.querySelectorAll('#pieces button').length === 1)
+ }
  await open()
  await p.keyboard.press('s')
  assert.equal(await p.locator('#pieces button').count(),1)

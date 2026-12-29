@@ -1,7 +1,7 @@
 <h1 align="center"><img src="web/icon.svg" width="36" alt=""> Seamcut editor</h1>
 <p align="center">Cut, join and caption videos in your browser without uploading them.</p>
 <p align="center">
-  <img alt="release v0.1.0-beta.2" src="https://img.shields.io/badge/release-v0.1.0--beta.2-087f70?style=flat-square">
+  <img alt="release v0.1.0-beta.3" src="https://img.shields.io/badge/release-v0.1.0--beta.3-087f70?style=flat-square">
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-526378?style=flat-square">
   <img alt="language TypeScript" src="https://img.shields.io/badge/language-TypeScript-3568a5?style=flat-square">
   <img alt="target Browser" src="https://img.shields.io/badge/target-Browser-7857a2?style=flat-square">
@@ -11,7 +11,7 @@
 </p>
 <p align="center">
   <strong><a href="https://rasilica.github.io/seamcut-editor/">Open editor</a></strong> ·
-  <a href="https://github.com/Rasilica/seamcut-editor/releases/download/v0.1.0-beta.2/Seamcut-Editor-0.1.0-beta.2.zip">Download ZIP</a> ·
+  <a href="https://github.com/Rasilica/seamcut-editor/releases/download/v0.1.0-beta.3/Seamcut-Editor-0.1.0-beta.3.zip">Download ZIP</a> ·
   <a href="README.ko.md">한국어</a>
 </p>
 
@@ -19,7 +19,7 @@
 
 ## Which version should I use?
 
-**Open editor** and **Download ZIP** point to beta 2. The `main` branch contains **RC20**, a preview for local testing. Follow the source build instructions below to try it.
+The web editor and ZIP both run beta 3. For Claude or Codex storyboards, run the local helper included in the ZIP.
 
 ## First edit
 
@@ -27,13 +27,15 @@
 2. Press **G** to go to a time and **← / →** to step by frame. Press **I** on the first frame and **O** on the last, then choose **Keep only range**.
 3. Use **Save project** to keep your edits as JSON. Choose **Export video** and a different file from the original. The exported video can include audio.
 
-## What's new in RC20
+## What's new in beta 3
 
+- **Split** — Use Ctrl+K, ⌘K or ⌘B at the playhead.
+- **AI Studio** — Invalid scene counts, malformed scenes and repeated lines trigger one retry with the same provider. This can use additional quota.
 - **Timeline** — Drag either edge of a main clip to snap to the playhead or another track boundary. Hold Alt to bypass snapping.
 - **Recovery** — If the latest autosave is invalid, the editor checks the previous copy. Keep the original media.
 - **Transcript editing** — Removing a caption interval also cuts the corresponding video and audio. Preview the edit before applying it.
 
-We requested the first 0.25 seconds of 100 test MP4s. For 89 outputs, we verified a readable first frame and a positive duration. Nine files required a separate keyframe copy test because of an encoder mismatch. All nine passed that test, but cuts can shift to a nearby keyframe. One interlaced and one 10-bit file were rejected.
+In Ego Browser, 98 of 100 test MP4s produced a readable first frame and positive duration when cutting the first 0.25 seconds. One interlaced and one 10-bit file failed.
 
 ### Audio tracks and VP9
 
@@ -41,7 +43,7 @@ We requested the first 0.25 seconds of 100 test MP4s. For 89 outputs, we verifie
 
 **VP9 import** — With your consent, the browser converts VP9 in WebM, MKV or MP4 to an H.264 MP4 editing copy. Use one SDR video track up to 4K UHD (3840×2160) and up to two audio tracks. Both are saved as separate AAC tracks. Waveforms, background mixing and effects use the first track. Detaching and auto-ducking are unavailable with two tracks. Videos over 60 seconds or above 1080p require browser temporary storage. Press Stop or Esc to cancel conversion. Quality may change. Keep the original to reopen the project. Import stops if the browser cannot convert all video and audio tracks.
 
-This build adds an English and Korean tour with privacy controls. Click **Seamcut** in the editor to open it. Optional counts stay in the browser. Feedback becomes public only if you paste it into GitHub and submit it. The published beta 2 ZIP does not include the new launcher.
+This build adds an English and Korean tour with privacy controls. Click **Seamcut** in the editor to open it. Optional counts stay in the browser. Feedback becomes public only if you paste it into GitHub and submit it.
 
 ### Workspace and preview proxy
 
@@ -60,12 +62,12 @@ See the [AI editing guide](tools/README.md) for short clips and caption correcti
 With Python 3 installed, open a terminal in the download folder.
 
 ```sh
-python3 -m zipfile -e Seamcut-Editor-0.1.0-beta.2.zip beta2
-cd beta2/Seamcut
+python3 -m zipfile -e Seamcut-Editor-0.1.0-beta.3.zip beta3
+cd beta3/Seamcut
 python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 ```
 
-[Local editor](http://127.0.0.1:8080/editor/)
+[Local editor](http://127.0.0.1:8080/)
 
 ## Features
 
@@ -110,10 +112,10 @@ flowchart LR
 <details>
 <summary>Build from source · Node.js 22.18+</summary>
 
-For RC20, start at the root of this repository. Set the path to the packages folder from the extracted beta 2 ZIP.
+For beta 3, start at the root of this repository. Set the path to the packages folder from the extracted beta 3 ZIP.
 
 ```sh
-PACKAGES="/path/to/beta2/Seamcut/packages"
+PACKAGES="/path/to/beta3/Seamcut/packages"
 npm install --no-save "$PACKAGES"/*.tgz
 npm run build
 npm run page
@@ -122,7 +124,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 
 </details>
 
-[Open RC20](http://127.0.0.1:8080/)
+[Open beta 3](http://127.0.0.1:8080/)
 
 ## Known limits
 

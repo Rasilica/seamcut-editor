@@ -135,7 +135,8 @@ export function validCopy<T extends Kept>(copy:T|undefined):T|undefined {
   if (!copy) return
   try {
     const strip = <F extends {handle?: FileSystemFileHandle|undefined}>({handle:_,...rest}:F) => rest
-    validateProject({...copy,files:copy.files.map(strip),background:(copy.background??[]).map(strip),insets:(copy.insets??[]).map(strip)})
+    const { files, background = [], insets = [] } = copy
+    validateProject({ ...copy, files: files.map(strip), background: background.map(strip), insets: insets.map(strip) })
     return copy
   } catch (error) {
     console.warn('Invalid local edit history',error)
