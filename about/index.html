@@ -5,25 +5,45 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Local video editor · Seamcut</title>
 <link rel="icon" href="../icon.svg"><link rel="stylesheet" href="../launch.css">
-<header><a class="brand" href="../about/"><img src="../icon.svg" width="38" height="38" alt="">Seamcut</a>
+<body class="about"><header><a class="brand" href="../about/"><img src="../icon.svg" width="38" height="38" alt="">Seamcut</a>
+<a class="nav" href="#walk">How it works</a><a class="nav" href="#ai">AI setup</a>
 <a href="ko/" lang="ko">한국어</a>
 <a href="https://github.com/Rasilica/seamcut-editor">GitHub ↗</a></header>
 <main>
-<section class="hero"><div><b>SEAMCUT &nbsp; / &nbsp; WEB EDITOR</b>
-<h1>Keep the cut.<br>Skip the upload.</h1>
-<p>Trim a recording, add captions and save a new MP4 right in your browser. Try the sample first.</p>
-<a class="cta" href="../">Open editor &nbsp; →</a><a href="#ai">Local AI ↓</a></div>
-<figure><video controls muted playsinline preload="none" poster="../poster.jpg" src="../demo.mp4" aria-label="Mark and export a range"></video>
-<figcaption>00:30 &nbsp; / &nbsp; Silent demo · Mark a range and export</figcaption></figure></section>
-<figure class="comparison"><figcaption id="compare-label">Left · Original / Right · Seamcut export. At 3s the edit jumps to 14.375s. Silent side-by-side comparison.</figcaption>
-<video controls muted playsinline preload="none" aria-labelledby="compare-label" src="../comparison.mp4"></video></figure>
-<section class="steps">
+<section class="hero">
+<div><b>Browser video editor</b>
+<h1>Cut video.<br>Skip the upload.</h1>
+<p>Trim a clip, add captions and save an MP4. Your footage stays on your device.</p>
+<div class="actions"><a class="cta" href="../">Open editor ↗</a><a href="#tour">▷ &nbsp;Watch 18s demo</a></div></div>
+<img class="screen" src="../workspace.webp" width="1440" height="1060" fetchpriority="high" alt="Seamcut in Korean with three clips and a caption over a waterfall">
+</section>
+<section id="walk">
+<h2>Your first cut</h2>
+<div class="walk">
+<figure id="tour"><video controls muted playsinline preload="none" poster="../workspace.webp" src="../tour.mp4" aria-label="Split and caption a clip (Korean)"></video>
+<figcaption>Split and caption · Korean · 00:18</figcaption></figure>
+<div class="steps">
 <article><b>01 &nbsp; / &nbsp; G</b><h2>Find the frame</h2>Jump to a time with G. Use the arrow keys to move one frame at a time.</article>
 <article><b>02 &nbsp; / &nbsp; I + O</b><h2>Keep a range</h2>Mark the first and last frames with I and O, then choose Keep only range.</article>
-<article><b>03 &nbsp; / &nbsp; MP4</b><h2>Save a copy</h2>Export video to a new file. Compatible cuts reuse frames. Save project JSON separately to edit again.</article></section>
-<section id="ai"><b>AI &nbsp; / &nbsp; macOS</b><h2>Use your own AI tools</h2>
+<article><b>03 &nbsp; / &nbsp; MP4</b><h2>Save a copy</h2>Export video to a new file. Compatible cuts reuse frames. Save project JSON separately to edit again.</article></div></div>
+
+<details><summary>Watch a range export · 00:30</summary>
+<video controls muted playsinline preload="none" poster="../poster.jpg" src="../demo.mp4" aria-label="Export a range"></video></details>
+<details><summary>Compare the original and the cut</summary>
+<figure class="comparison"><figcaption id="compare-label">Left · Original / Right · Seamcut export. At 3s the edit jumps to 14.375s. Silent side-by-side comparison.</figcaption>
+<video controls muted playsinline preload="none" aria-labelledby="compare-label" src="../comparison.mp4"></video></figure>
+</details></section>
+<section id="ai"><h2>Before you start</h2>
+<div>
+<details name="faq" open><summary>How do I connect Claude or Codex?</summary>
 <p>In the local bundle, open Seamcut AI.command with Python 3. Sign in to Claude Code for shorts, or Claude Code or Codex for Studio. Korean transcription is optional on Apple silicon.</p>
 <p>AI requests send selected text to the provider and may incur usage charges.</p>
-<a href="../community/">Privacy & feedback →</a> · <a href="https://github.com/Rasilica/seamcut-editor/releases">Releases ↗</a></section></main>
+<a href="../community/">Privacy & feedback →</a> · <a href="https://github.com/Rasilica/seamcut-editor/releases">Releases ↗</a></details>
+<details name="faq"><summary>Where are my edits stored?</summary>
+<p>Autosaves live in this browser. Keep your original files and save the project JSON before clearing site data.</p></details>
+<details name="faq"><summary>Do I need to install anything?</summary>
+<p>For basic editing, open the editor and try the sample video. Only optional AI tools need the local helper.</p>
+<a href="../">Open editor →</a></details>
+</div></section></main>
 <footer><a href="../">Open editor</a><a href="../community/">Privacy & feedback</a><a href="../THIRD-PARTY.txt">MIT + notices</a>
-<small>Demo · <a href="https://mango.blender.org/">Tears of Steel</a> © Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · excerpt, edited</small></footer></html>
+<small>Demo · <a href="https://mango.blender.org/">Tears of Steel</a> © Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · excerpt, edited · <a href="https://www.pexels.com/">Pexels</a></small></footer></html>
