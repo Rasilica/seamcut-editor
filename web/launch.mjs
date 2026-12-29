@@ -1,7 +1,7 @@
 import {copyFileSync, mkdirSync, writeFileSync} from 'node:fs'
 
 export function launchPages(folder) {
-  for (const name of ['demo.mp4','comparison.mp4','poster.jpg']) copyFileSync('docs/'+name,folder+'/'+name)
+  for (const name of ['workspace.webp','tour.mp4','demo.mp4','comparison.mp4','poster.jpg']) copyFileSync('docs/'+name,folder+'/'+name)
   for (const name of ['launch.css','feedback.js']) copyFileSync('web/'+name,folder+'/'+name)
   for (const ko of [false,true]) {
     const t=(en,kr)=>ko?kr:en
@@ -20,30 +20,50 @@ export function launchPages(folder) {
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
 <title>${title} · Seamcut</title>
 <link rel="icon" href="${root}icon.svg"><link rel="stylesheet" href="${root}launch.css">
-<header><a class="brand" href="${home}"><img src="${root}icon.svg" width="38" height="38" alt="">Seamcut</a>
+<body class="${section}"><header><a class="brand" href="${home}"><img src="${root}icon.svg" width="38" height="38" alt="">Seamcut</a>
+${section==='about'?'<a class="nav" href="#walk">'+t('How it works','사용법')+'</a><a class="nav" href="#ai">'+t('AI setup','AI 설정')+'</a>':''}
 <a href="${t('ko/','../')}" lang="${t('ko','en')}">${t('한국어','English')}</a>
 <a href="${guide}">GitHub ↗</a></header>
 <main>${body}</main>
 <footer><a href="${editor}">${open}</a><a href="${privacy}">${policy}</a><a href="${root}THIRD-PARTY.txt">MIT + ${t('notices','고지')}</a>
-<small>Demo · <a href="https://mango.blender.org/">Tears of Steel</a> © Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · ${t('excerpt, edited','일부 편집')}</small></footer></html>`)
+<small>Demo · <a href="https://mango.blender.org/">Tears of Steel</a> © Blender Foundation · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · ${t('excerpt, edited','일부 편집')} · <a href="https://www.pexels.com/">Pexels</a></small></footer></html>`)
     }
     page('about',t('Local video editor','로컬 영상 편집기'),`
-<section class="hero"><div><b>SEAMCUT &nbsp; / &nbsp; WEB EDITOR</b>
-<h1>${t('Keep the cut.<br>Skip the upload.','업로드 없이<br>필요한 장면만.')}</h1>
-<p>${t('Trim a recording, add captions and save a new MP4 right in your browser. Try the sample first.','브라우저에서 구간을 자르고 자막을 더해 새 MP4로 저장하세요. 예제 영상으로 바로 시작할 수 있어요.')}</p>
-<a class="cta" href="${editor}">${open} &nbsp; →</a><a href="#ai">${t('Local AI','로컬 AI 설정')} ↓</a></div>
-<figure><video controls muted playsinline preload="none" poster="${root}poster.jpg" src="${root}demo.mp4" aria-label="${t('Mark and export a range','구간 지정과 내보내기')}"></video>
-<figcaption>00:30 &nbsp; / &nbsp; ${t('Silent demo · Mark a range and export','무음 시연 · 구간 선택부터 내보내기까지')}</figcaption></figure></section>
-<figure class="comparison"><figcaption id="compare-label">${t('Left · Original / Right · Seamcut export. At 3s the edit jumps to 14.375s. Silent side-by-side comparison.','왼쪽 원본 / 오른쪽 편집본 · 3초에 오른쪽만 원본 14.375초로 건너뜁니다. 무음 비교 영상입니다.')}</figcaption>
-<video controls muted playsinline preload="none" aria-labelledby="compare-label" src="${root}comparison.mp4"></video></figure>
-<section class="steps">
+<section class="hero">
+<div><b>${t('Browser video editor','브라우저 영상 편집기')}</b>
+<h1>${t('Cut video.<br>Skip the upload.','영상 편집,<br>업로드 없이.')}</h1>
+<p>${t('Trim a clip, add captions and save an MP4. Your footage stays on your device.','내 기기에서 바로 자르고 자막을 넣으세요. 완성한 영상은 새 MP4로 저장됩니다.')}</p>
+<div class="actions"><a class="cta" href="${editor}">${open} ↗</a><a href="#tour">▷ &nbsp;${t('Watch 18s demo','18초 시연 보기')}</a></div></div>
+<img class="screen" src="${root}workspace.webp" width="1440" height="1060" fetchpriority="high" alt="${t('Seamcut in Korean with three clips and a caption over a waterfall','폭포 영상에 자막을 넣고 세 구간으로 나눈 편집 화면')}">
+</section>
+<section id="walk">
+<h2>${t('Your first cut','첫 영상 자르기')}</h2>
+<div class="walk">
+<figure id="tour"><video controls muted playsinline preload="none" poster="${root}workspace.webp" src="${root}tour.mp4" aria-label="${t('Split and caption a clip (Korean)','영상 분할과 자막 넣기')}"></video>
+<figcaption>${t('Split and caption · Korean','영상 분할과 자막 넣기')} · 00:18</figcaption></figure>
+<div class="steps">
 <article><b>01 &nbsp; / &nbsp; G</b><h2>${t('Find the frame','프레임 찾기')}</h2>${t('Jump to a time with G. Use the arrow keys to move one frame at a time.','G로 원하는 시각에 이동하고 방향키로 한 프레임씩 맞추세요.')}</article>
 <article><b>02 &nbsp; / &nbsp; I + O</b><h2>${t('Keep a range','구간 남기기')}</h2>${t('Mark the first and last frames with I and O, then choose Keep only range.','첫 프레임에서 I, 마지막에서 O를 누르고 ‘이 구간만 남기기’를 선택하세요.')}</article>
-<article><b>03 &nbsp; / &nbsp; MP4</b><h2>${t('Save a copy','새 파일로 저장')}</h2>${t('Export video to a new file. Compatible cuts reuse frames. Save project JSON separately to edit again.','새 이름으로 내보내세요. 가능한 경우 원본 프레임을 재사용합니다. 다시 편집하려면 프로젝트 JSON도 저장하세요.')}</article></section>
-<section id="ai"><b>AI &nbsp; / &nbsp; macOS</b><h2>${t('Use your own AI tools','내 계정으로 AI 편집하기')}</h2>
+<article><b>03 &nbsp; / &nbsp; MP4</b><h2>${t('Save a copy','새 파일로 저장')}</h2>${t('Export video to a new file. Compatible cuts reuse frames. Save project JSON separately to edit again.','새 이름으로 내보내세요. 가능한 경우 원본 프레임을 재사용합니다. 다시 편집하려면 프로젝트 JSON도 저장하세요.')}</article></div></div>
+
+<details><summary>${t('Watch a range export','구간을 선택하고 내보내는 과정 보기')} · 00:30</summary>
+<video controls muted playsinline preload="none" poster="${root}poster.jpg" src="${root}demo.mp4" aria-label="${t('Export a range','구간 내보내기')}"></video></details>
+<details><summary>${t('Compare the original and the cut','원본과 편집본 비교하기')}</summary>
+<figure class="comparison"><figcaption id="compare-label">${t('Left · Original / Right · Seamcut export. At 3s the edit jumps to 14.375s. Silent side-by-side comparison.','왼쪽 원본 / 오른쪽 편집본 · 3초에 오른쪽만 원본 14.375초로 건너뜁니다. 무음 비교 영상입니다.')}</figcaption>
+<video controls muted playsinline preload="none" aria-labelledby="compare-label" src="${root}comparison.mp4"></video></figure>
+</details></section>
+<section id="ai"><h2>${t('Before you start','시작하기 전에')}</h2>
+<div>
+<details name="faq" open><summary>${t('How do I connect Claude or Codex?','Claude나 Codex는 어떻게 연결하나요?')}</summary>
 <p>${t('In the local bundle, open Seamcut AI.command with Python 3. Sign in to Claude Code for shorts, or Claude Code or Codex for Studio. Korean transcription is optional on Apple silicon.','로컬 패키지에서 Seamcut AI.command를 실행하세요. Python 3이 필요합니다. 쇼츠는 Claude Code, Studio는 Claude Code 또는 Codex에 로그인하세요. Apple Silicon에서 한국어 자동 자막을 추가할 수 있어요.')}</p>
 <p>${t('AI requests send selected text to the provider and may incur usage charges.','AI 요청 시 선택한 대본이나 아이디어가 해당 서비스로 전송되며 사용량이 차감될 수 있습니다.')}</p>
-<a href="${privacy}">${policy} →</a> · <a href="${guide}/releases">${t('Releases','공개 버전')} ↗</a></section>`)
+<a href="${privacy}">${policy} →</a> · <a href="${guide}/releases">${t('Releases','공개 버전')} ↗</a></details>
+<details name="faq"><summary>${t('Where are my edits stored?','편집 내용은 어디에 저장되나요?')}</summary>
+<p>${t('Autosaves live in this browser. Keep your original files and save the project JSON before clearing site data.','자동 저장본은 이 브라우저에 남습니다. 사이트 데이터를 지우기 전에 프로젝트를 JSON으로 저장하고 원본 파일도 따로 보관하세요.')}</p></details>
+<details name="faq"><summary>${t('Do I need to install anything?','설치가 필요한가요?')}</summary>
+<p>${t('For basic editing, open the editor and try the sample video. Only optional AI tools need the local helper.','기본 편집은 설치 없이 예제 영상으로 바로 시작할 수 있어요. AI 기능을 쓰려면 로컬 도우미가 필요합니다.')}</p>
+<a href="${editor}">${open} →</a></details>
+</div></section>`)
     page('community',policy,`<section class="privacy"><b>SEAMCUT &nbsp; / &nbsp; PRIVACY</b><h1>${policy}</h1>
 <h2>${t('What stays here','기기에 남는 내용')}</h2>
 <p>${t('Basic editing processes your media in the browser. Autosaves, file references and presets may stay in browser storage. Back up project JSON and originals before clearing site data. JSON may include file names, fingerprints and captions.','기본 편집은 브라우저 안에서 처리합니다. 자동 저장본, 원본 연결 정보와 설정이 남을 수 있어요. 사이트 데이터 삭제 전에 프로젝트 JSON과 원본을 백업하세요. JSON에는 파일명, 식별값, 자막이 포함될 수 있어요.')}</p>

@@ -7,7 +7,7 @@
   <img alt="target Browser" src="https://img.shields.io/badge/target-Browser-7857a2?style=flat-square">
 </p>
 <p align="center">
-  <a href="https://rasilica.github.io/seamcut-editor/ko/"><img src="docs/demo.gif" width="540" alt="Seamcut 편집기 · 브라우저에서 영상을 자르고 이어 붙이며 자막을 넣으세요. 업로드할 필요가 없습니다."></a>
+  <a href="docs/studio.png"><img src="docs/studio.png" width="960" alt="폭포 영상에 자막을 넣은 Seamcut 작업실과 세 조각으로 나뉜 타임라인"></a>
 </p>
 <p align="center">
   <strong><a href="https://rasilica.github.io/seamcut-editor/ko/">편집기 열기</a></strong> ·
@@ -26,6 +26,15 @@
 1. [한국어 편집기](https://rasilica.github.io/seamcut-editor/ko/)에서 예제 영상이나 내 영상을 여세요. 미리보기는 음소거로 시작합니다.
 2. **G**로 원하는 시각에 이동하고 **← / →**로 한 프레임씩 조정하세요. 첫 프레임에서 **I**, 마지막 프레임에서 **O**를 누르고 **이 구간만 남기기**를 선택하세요.
 3. **프로젝트 저장**으로 편집 내용을 JSON에 보관하세요. **영상 내보내기**에서는 원본과 다른 파일을 선택하세요. 완성 영상에는 소리가 포함될 수 있습니다.
+
+<details>
+<summary>영상 분할과 자막 편집 과정 보기 (GIF)</summary>
+
+![6초와 12초에서 영상을 나누고 두 번째 조각에 자막을 넣은 뒤 집중 모드로 전환합니다.](docs/demo.gif)
+
+[집중 모드 사진 크게 보기](docs/wide.png)
+
+</details>
 
 ## 베타 3에서 달라진 점
 
@@ -139,6 +148,8 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 ## 라이선스
 
 [MIT](LICENSE) · [Third-party notices](https://rasilica.github.io/seamcut-editor/THIRD-PARTY.txt)
+
+작업실 사진과 GIF에 사용한 폭포 영상 · [Pexels](https://www.pexels.com/)
 
 데모 영상 · [Tears of Steel](https://mango.blender.org/) © Blender Foundation · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 

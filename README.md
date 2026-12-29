@@ -7,7 +7,7 @@
   <img alt="target Browser" src="https://img.shields.io/badge/target-Browser-7857a2?style=flat-square">
 </p>
 <p align="center">
-  <a href="https://rasilica.github.io/seamcut-editor/"><img src="docs/demo.gif" width="540" alt="Seamcut editor · Cut, join and caption videos in your browser without uploading them."></a>
+  <a href="docs/studio.png"><img src="docs/studio.png" width="960" alt="Seamcut workspace in Korean with a captioned waterfall preview and three clips on the timeline"></a>
 </p>
 <p align="center">
   <strong><a href="https://rasilica.github.io/seamcut-editor/">Open editor</a></strong> ·
@@ -26,6 +26,15 @@ The web editor and ZIP both run beta 3. For Claude or Codex storyboards, run the
 1. [Open the editor](https://rasilica.github.io/seamcut-editor/) and try the sample or open a video. Preview starts muted.
 2. Press **G** to go to a time and **← / →** to step by frame. Press **I** on the first frame and **O** on the last, then choose **Keep only range**.
 3. Use **Save project** to keep your edits as JSON. Choose **Export video** and a different file from the original. The exported video can include audio.
+
+<details>
+<summary>Watch a clip split and caption edit (GIF, Korean interface)</summary>
+
+![The clip is split at 6 and 12 seconds. A caption is added to the middle clip before switching to focus mode.](docs/demo.gif)
+
+[View the full-size focus mode screenshot](docs/wide.png)
+
+</details>
 
 ## What's new in beta 3
 
@@ -133,6 +142,8 @@ Project JSON does not include the media. Keep the originals alongside it. Relink
 ## License
 
 [MIT](LICENSE) · [Third-party notices](https://rasilica.github.io/seamcut-editor/THIRD-PARTY.txt)
+
+Waterfall footage in the workspace screenshots and GIF · [Pexels](https://www.pexels.com/)
 
 Demo footage · [Tears of Steel](https://mango.blender.org/) © Blender Foundation · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 

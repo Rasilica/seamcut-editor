@@ -7,7 +7,6 @@ header,footer,section{padding:26px 0;border-bottom:1px solid var(--line)}
 a{color:inherit;text-underline-offset:5px}
 a:hover,b{color:var(--mint)}
 :focus-visible{outline:3px solid #f8c763;outline-offset:5px}
-.hero,.steps{display:grid;gap:4%;grid-template-columns:39% 57%;align-items:center;padding:6vw 0}
 h1{font-size:clamp(40px,5vw,80px);letter-spacing:-.07em;line-height:1.08;margin:.4em 0}
 h2{font-size:26px;color:white;line-height:1.3;letter-spacing:-.04em;margin:.65em 0}
 p,article,figcaption,small{color:#c0ccca}
@@ -18,7 +17,6 @@ video{display:block;width:100%;aspect-ratio:1.6;border:1px solid #445450;border-
 figcaption{margin-top:10px}
 .cta,button{display:inline-block;background:var(--mint);color:#101616;font:inherit;font-weight:700;padding:12px 20px;border-radius:6px;border:0;margin:10px 18px 10px 0;text-decoration:none;cursor:pointer}
 .cta:hover,button:hover{background:white;color:#101616}
-.steps{grid-template-columns:repeat(3,1fr);align-items:start;padding:44px 0}
 #ai,.privacy{padding:60px 0}
 .privacy{max-width:800px;margin:auto}
 .privacy h2{margin-top:2em}
@@ -27,5 +25,63 @@ textarea{min-height:140px}
 pre:empty{display:none}
 input{accent-color:var(--mint)}
 small{margin-left:auto}
-@media(max-width:850px){.hero,.steps{grid-template-columns:100%;gap:30px}header,footer{gap:12px;font-size:14px}.brand{font-size:19px}small{margin:0}.hero{padding:44px 0}h1{font-size:clamp(38px,9vw,64px)}}
 .comparison video{aspect-ratio:1708/356;margin-top:12px}
+.about{color-scheme:light;--line:#cbd2cf;--ink:#101616;--sub:#45524e;--accent:#006452;background:#f6f8f5;color:var(--ink);width:min(90%,1480px)}
+.about :is(p,article,figcaption,small){color:var(--sub)}
+.about h2{color:inherit;font-size:clamp(32px,3vw,54px);margin:0 0 1em}
+.about :is(a:hover,b){color:var(--accent)}
+.about :focus-visible{outline-color:var(--accent)}
+.about header a:not(.brand){font-size:15px;font-weight:600;text-decoration:none;padding:8px 0}
+.about header{padding:19px 0;gap:30px}
+.hero,.walk,#ai{display:grid;grid-template-columns:38fr 57fr;align-items:center;gap:5%}
+.hero{padding:clamp(56px,6vw,112px) 0;position:relative}
+.hero::after{content:"";position:absolute;inset:auto 0 0;height:14px;background:linear-gradient(90deg,transparent 38%,var(--accent) 38% calc(38% + 3px),transparent 0),repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 12px) bottom/100% 7px no-repeat}
+.hero b{display:flex;align-items:center;gap:10px;font:650 15px system-ui}
+.hero b::before{content:"";width:26px;height:14px;transform:skew(-22deg);background:linear-gradient(90deg,#23c49c 45%,transparent 45% 55%,var(--ink) 55%)}
+.hero h1{font-size:clamp(46px,6.2vw,102px);margin:.34em 0;line-height:1.12;letter-spacing:-.075em}
+:lang(en).hero h1{font-size:clamp(42px,5vw,84px)}
+.hero p{max-width:22em;font-size:clamp(17px,1.4vw,22px);letter-spacing:-.035em}
+.screen{width:100%;height:auto;display:block;border-radius:10px;box-shadow:0 24px 45px -18px #102c2359,0 0 0 1px #0002}
+.actions{display:flex;align-items:center;flex-wrap:wrap;gap:16px 26px;margin-top:34px;font-weight:650}
+.actions a{text-decoration:none;padding-block:14px}
+.actions .cta{background:var(--ink);color:#f6f8f5;margin:0;padding-inline:24px}
+.actions .cta:hover{background:var(--mint);color:#101616}
+#walk,#ai{padding:clamp(52px,6vw,98px) 0}
+.walk{grid-template-columns:57fr 38fr;margin-bottom:38px}
+#tour{scroll-margin-top:24px}
+#tour video{aspect-ratio:16/9;object-fit:contain;background:#101616}
+.steps article{padding:20px 0;border-top:1px solid var(--line)}
+.steps h2{font-size:24px;margin:6px 0;color:var(--ink)}
+#ai{align-items:start}
+#ai p{font-size:16px}
+details{border-top:1px solid var(--line);padding-bottom:20px}
+summary{display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer;font-size:18px;font-weight:650;padding-top:20px;letter-spacing:-.025em}
+summary:hover{color:var(--accent)}
+summary::-webkit-details-marker{display:none}
+details video{max-width:900px;margin:20px auto 0}
+/* Lucian UX/UI Prompt #424 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#424 */
+summary::after{content:"";flex:none;width:18px;height:18px;background:linear-gradient(currentColor,currentColor) center/100% 2px no-repeat,linear-gradient(currentColor,currentColor) center/2px 100% no-repeat}
+details[open]>summary::after{background-size:100% 2px,2px 0}
+@media(prefers-reduced-motion:no-preference){
+ summary::after{transition:background-size .2s,transform .3s}
+ details[open]>summary::after{transform:rotate(180deg)}
+ a{transition:color .18s,background-color .18s}
+}
+@media(prefers-color-scheme:dark){
+ .about{color-scheme:dark;background:#101616;--ink:#f4faf7;--sub:#c0ccca;--line:#394441;--accent:var(--mint)}
+ .actions .cta{background:var(--mint);color:#101616}
+ .actions .cta:hover{background:white}
+ .screen{outline:1px solid var(--line)}
+}
+@media(max-width:900px){
+ .hero,.walk,#ai{grid-template-columns:100%;gap:28px}
+ .hero h1,:lang(en).hero h1{font-size:clamp(40px,10vw,72px)}
+ .hero{padding:42px 0}
+ .actions{margin-top:24px;font-size:15px;gap:16px}
+ .actions .cta{padding-inline:16px}
+ header,footer,.about header{gap:14px;font-size:14px}
+ .brand{font-size:19px}
+ small{margin:0}
+ #ai h2{margin:0}
+}
+@media(max-width:620px){.nav{display:none}.about header a:not(.brand){font-size:13px}}
